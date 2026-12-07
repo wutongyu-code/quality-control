@@ -1,0 +1,61 @@
+# robot_qc ast-grep 结构扫描规则集
+# 用法（在仓库根 /home/lijingjun/robot_qc 下）：
+#   sg scan --config rules/robot_qc.yml
+# 等价覆盖 semgrep 的部分结构类规则；tree-sitter 按语法树匹配，误报低于正则。
+rules:
+  - id: no-shell-true
+    message: "subprocess.Popen(..., shell=True) 存在命令注入面，改用列表参数且 shell=False"
+    severity: warning
+    language: python
+    rule:
+      pattern: subprocess.Popen($$$, shell=True)
+
+  - id: no-bare-except
+    message: "裸 except: 会吞掉 KeyboardInterrupt/SystemExit，改为 except Exception"
+    severity: warning
+    language: python
+    rule:
+      pattern:
+        context: |
+          try:
+              $$$
+          except:
+              $$$
+
+  - id: no-fstring-sql
+    message: "SQL 用 f-string 拼接存在注入风险，改用 ? 占位符参数化"
+    severity: error
+    language: python
+    rule:
+      any:
+        - pattern: $_.execute(f"$$$")
+        - pattern: $_.executescript(f"$$$")
+
+  - id: no-os-system
+    message: "os.system / os.popen 经 shell 执行，存在注入面"
+    severity: error
+    language: python
+    rule:
+      any:
+        - pattern: os.system($$$)
+        - pattern: os.popen($$$)
+
+  - id: no-eval-exec
+    message: "eval/exec 动态执行，存在代码注入风险"
+    severity: error
+    language: python
+    rule:
+      any:
+        - pattern: eval($$$)
+        - pattern: exec($$$)
+
+  - id: no-mutable-default
+    message: "函数默认参数为可变对象(list/dict/set)，建议用 None + 函数内初始化"
+    severity: info
+    language: python
+    rule:
+      any:
+        - patterns:
+            - pattern: def $F($$$=[], $$$)
+        - patterns:
+            - pattern: def $F($$$={}, $$$)

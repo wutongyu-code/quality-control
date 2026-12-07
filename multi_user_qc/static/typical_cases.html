@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>典型案例 · 不合格 episode 回放</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1e293b, #0f172a); color: #e2e8f0;
+    min-height: 100vh;
+  }
+  .wrap { margin: 0 auto; padding: 20px 20px 60px; }
+
+  /* 顶栏 */
+  .header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+  .header h1 { font-size: 20px; margin: 0; }
+  .header .sub { font-size: 13px; color: #94a3b8; }
+  .header .spacer { flex: 1; }
+  button {
+    padding: 9px 16px; border: none; border-radius: 9px;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:hover:not(:disabled) { opacity: .85; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-secondary { background: transparent; color: #94a3b8; border: 1px solid #475569; }
+  .btn-secondary:hover { background: #334155; color: #e2e8f0; }
+
+  /* 统计 */
+  .stats { display: flex; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .stat-card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+    padding: 12px 20px; min-width: 108px;
+  }
+  .stat-card .label { font-size: 12px; color: #94a3b8; }
+  .stat-card .value { font-size: 24px; font-weight: 700; margin-top: 2px; }
+  .stat-card.accent .value { color: #38bdf8; }
+  .stat-card.bad .value { color: #f87171; }
+
+  /* 工具条 */
+  .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .toolbar input {
+    padding: 9px 12px; border-radius: 9px; border: 1px solid #475569;
+    background: #0f172a; color: #e2e8f0; font-size: 14px; min-width: 240px;
+  }
+  .toolbar input:focus { outline: none; border-color: #38bdf8; }
+  .seg { display: flex; gap: 4px; background: #0f172a; border: 1px solid #475569; border-radius: 9px; padding: 3px; }
+  .seg button { background: transparent; color: #94a3b8; padding: 6px 12px; font-size: 13px; }
+  .seg button.on { background: #38bdf8; color: #06283d; }
+
+  /* 主区：左播放器（吸顶）+ 拖拽条 + 右列表 */
+  .main { display: flex; gap: 0; align-items: flex-start; }
+  .player-col { position: sticky; top: 16px; min-width: 320px; }
+  .list-col { flex: 1; min-width: 0; padding-left: 18px; }
+  .gutter { flex: 0 0 6px; align-self: stretch; cursor: col-resize; background: transparent; }
+  .gutter:hover { background: #38bdf8; }
+  body.collapsed .list-col { display: none; }
+  body.collapsed .player-col { width: 100% !important; }
+
+  @media (max-width: 900px) {
+    .main { flex-direction: column; }
+    .player-col { position: static; width: 100% !important; }
+    .list-col { padding-left: 0; padding-top: 16px; }
+    .gutter { display: none; }
+  }
+
+  .card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 12px;
+    padding: 14px;
+  }
+  .player-box { position: relative; background: #000; border-radius: 8px; overflow: hidden; }
+  .vlabel {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+    max-width: 92%; z-index: 5; pointer-events: none;
+  }
+  .vlchip {
+    background: rgba(249, 115, 22, 0.92); color: #fff;
+    padding: 4px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .player-box video { width: 100%; max-height: 60vh; display: block; background: #000; }
+  .ph {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #64748b; font-size: 14px; text-align: center; padding: 12px;
+  }
+  .nowplaying { font-size: 13px; color: #cbd5e1; margin-top: 10px; word-break: break-all; }
+  .nowplaying b { color: #38bdf8; }
+
+  /* 导航 */
+  .nav { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
+  .nav button { background: #334155; color: #e2e8f0; font-size: 13px; padding: 7px 14px; }
+  .nav .pos { font-size: 13px; color: #94a3b8; min-width: 56px; text-align: center; }
+
+  /* 标注时间轴 */
+  .tl-wrap { margin-top: 10px; }
+  .tl {
+    position: relative; height: 22px; background: #0f172a;
+    border: 1px solid #334155; border-radius: 6px; overflow: hidden;
+  }
+  .tl .seg { position: absolute; top: 0; bottom: 0; background: #38bdf8; opacity: .55; }
+  .tl .seg.lbl { background: #a78bfa; opacity: .8; }
+  .tl .cursor { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #f87171; }
+
+  /* 文档分组 */
+  .doc-section { margin-bottom: 18px; }
+  .doc-head {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+    cursor: pointer; user-select: none;
+  }
+  .doc-head .name { font-size: 15px; font-weight: 700; color: #e2e8f0; word-break: break-all; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;
+    background: #064e3b; color: #6ee7b7; white-space: nowrap;
+  }
+  .fold { font-size: 11px; color: #64748b; }
+
+  .date-group { margin: 6px 0 10px 0; }
+  .date-head { font-size: 12px; color: #94a3b8; margin-bottom: 5px; font-weight: 600; }
+
+  .ep-grid {
+    display: grid; gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  }
+  .ep-card {
+    position: relative; background: #0f172a; border: 1px solid #334155;
+    border-radius: 9px; overflow: hidden; cursor: pointer; padding: 0;
+    text-align: left; color: #cbd5e1; display: block; width: 100%;
+  }
+  .ep-card:hover { border-color: #38bdf8; }
+  .ep-card.playing { border-color: #38bdf8; box-shadow: inset 0 0 0 2px #164e63; }
+  .ep-card.ok { border-color: #065f46; }
+  .ep-card.bad { opacity: .55; border-color: #7f1d1d; }
+  .ep-card.enc { border-color: #92400e; }
+  .ep-card .thumb {
+    width: 100%; aspect-ratio: 16 / 9; background: #000;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .ep-card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ep-card .noimg { color: #475569; font-size: 11px; }
+  .ep-card .cap {
+    font-size: 11px; padding: 5px 7px; display: flex; gap: 4px; align-items: center;
+    font-family: Consolas, monospace; word-break: break-all; line-height: 1.35;
+  }
+  .ep-card .fav {
+    position: absolute; top: 3px; right: 3px; font-size: 13px; line-height: 1;
+    background: rgba(0, 0, 0, .5); border-radius: 5px; padding: 2px 4px; color: #475569;
+  }
+  .ep-card .fav.on { color: #fbbf24; }
+  .ep-card.seen .cap { color: #64748b; }
+
+  .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .msg-err { color: #f87171; }
+  .badpanel {
+    background: #1e293b; border: 1px solid #7f1d1d; border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 14px; max-height: 280px; overflow: auto;
+  }
+  .badpanel .hd { font-size: 13px; font-weight: 700; margin-bottom: 6px; color: #fca5a5; }
+  .badpanel .tip { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+  .badpanel .row {
+    font-size: 12px; font-family: Consolas, monospace; padding: 3px 0;
+    cursor: pointer; color: #fca5a5; word-break: break-all;
+  }
+  .badpanel .row:hover { color: #fff; text-decoration: underline; }
+
+  /* 标签条（视频顶部）与编辑面板 */
+  .tagbar {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    margin-bottom: 8px; min-height: 26px;
+  }
+  .tagchip {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    background: #164e63; color: #7dd3fc; border: 1px solid #38bdf8;
+  }
+  .tagchip.on { background: #4c1d95; color: #ddd6fe; border-color: #a78bfa; cursor: pointer; }
+  .tagchip.add { background: #334155; color: #cbd5e1; border-color: #475569; cursor: pointer; }
+  .tagchip.add:hover { border-color: #38bdf8; color: #fff; }
+  .taghint { font-size: 12px; color: #64748b; }
+  .tagedit {
+    margin-top: 10px; border: 1px solid #334155; border-radius: 8px;
+    padding: 10px; background: #0f172a;
+  }
+  .te-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+  .te-row input {
+    flex: 1; min-width: 180px; padding: 7px 10px; border-radius: 7px;
+    border: 1px solid #475569; background: #1e293b; color: #e2e8f0; font-size: 13px;
+  }
+  .te-row button { background: #38bdf8; color: #06283d; font-size: 13px; padding: 7px 12px; }
+  .te-all, .te-cur { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sel {
+    padding: 9px 10px; border-radius: 9px; border: 1px solid #475569;
+    background: #0f172a; color: #e2e8f0; font-size: 14px;
+  }
+
+  .empty { text-align: center; padding: 40px; color: #64748b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>🎬 典型案例 · 不合格 episode 回放</h1>
+    </div>
+    <div class="spacer"></div>
+    <span id="me" style="font-size:13px;color:#94a3b8;"></span>
+    <button class="btn-secondary" onclick="location.href='/'">← 返回文档列表</button>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card"><div class="label">文档数</div><div class="value" id="statDocs">-</div></div>
+    <div class="stat-card accent"><div class="label">episode 总数</div><div class="value" id="statEps">-</div></div>
+    <div class="stat-card accent"><div class="label">可播放</div><div class="value" id="statOk">-</div></div>
+    <div class="stat-card bad"><div class="label">无视频</div><div class="value" id="statBad">-</div></div>
+    <div class="stat-card"><div class="label">当前播放</div><div class="value" id="statNow" style="font-size:14px;">未选择</div></div>
+  </div>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="搜索 episode ID / 日期…" />
+    <div class="seg" id="filters">
+      <button data-f="all" class="on">全部</button>
+      <button data-f="ok">可播</button>
+    <button data-f="bad">无视频</button>
+    </div>
+    <select id="tagSel" class="sel"><option value="">全部标签</option></select>
+    <div class="spacer"></div>
+    <button class="btn-secondary" id="btnRandom">🎲 随机抽检</button>
+    <button class="btn-secondary" id="btnBad">⚠ 无视频 <span id="badCount">0</span></button>
+    <button class="btn-secondary" id="btnCollapse">收起列表</button>
+    <button class="btn-secondary" id="btnExport">导出名单</button>
+    <button class="btn-secondary" id="btnExportTags">导出标签</button>
+  </div>
+
+  <div class="badpanel" id="badPanel" style="display:none"></div>
+
+  <div class="main" id="main">
+    <div class="player-col" id="playerCol">
+      <div class="card">
+
+        <div class="player-box">
+          <video id="video" controls preload="metadata"></video>
+          <div class="ph" id="ph">点右侧任意 episode ID 开始播放</div>
+          <div class="vlabel" id="vlabel" style="display:none"></div>
+        </div>
+        <div class="nav">
+          <button id="btnPrev">◀ 上一个</button>
+          <span class="pos" id="pos">-</span>
+          <button id="btnNext">下一个 ▶</button>
+          <button class="btn-secondary" id="btnTag">🏷 打标签</button>
+        </div>
+        <div class="tagedit" id="tagedit" style="display:none">
+          <div class="te-row">
+            <input id="teInput" placeholder="输入新标签，回车添加（自动存服务器+本机，最长30字，最多10个）">
+            <button id="teAdd">添加</button>
+          </div>
+          <div class="te-row"><span class="taghint">当前：</span><div class="te-cur" id="teCur"></div></div>
+          <div class="te-row"><span class="taghint">历史：</span><div class="te-all" id="teAll"></div></div>
+
+        </div>
+        <div class="tl-wrap" id="tlWrap"><div class="tl" id="tl"></div></div>
+        <div class="nowplaying" id="nowPlaying">未选择 episode</div>
+        <div class="msg msg-err" id="msg"></div>
+      </div>
+    </div>
+    <div class="gutter" id="gutter"></div>
+    <div class="list-col" id="listCol">
+      <div class="empty" id="loadingMsg">正在加载名单…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let DATA = [];                 // [{doc, episodes:[ep,...]}]
+  const STATUS = {};             // "doc/ep" -> 'pending'|'ok'|'bad'|'enc'
+  const HIST = new Set(JSON.parse(localStorage.getItem('qc_tc_seen') || '[]'));
+  const FAV = new Set(JSON.parse(localStorage.getItem('qc_tc_fav') || '[]'));
+  const TAGS = {};               // "doc/ep" -> [tag,...]
+  let ALL_TAGS = [], curTagsKey = null;
+  let ORDER = [];                // 扁平导航序列 [{doc, ep}]
+  let curIdx = -1, pollTimer = null, pollN = 0, curBtn = null;
+
+  const $ = (id) => document.getElementById(id);
+  const key = (doc, ep) => doc + '/' + ep;
+  const IC = { pending: '⏳', ok: '✅', bad: '❌', enc: '🔄' };
+
+  function timeOf(ep) {
+    // robot_data_20261019_191251 -> 19:12:51
+    const m = ep.match(/_(\d{8})_(\d{6})$/);
+    if (!m) return ep;
+    const t = m[2];
+    return t.slice(0, 2) + ':' + t.slice(2, 4) + ':' + t.slice(4, 6);
+  }
+  function dayOf(ep) {
+    // robot_data_20261019_191251 -> 2026-10-19
+    const m = ep.match(/_(\d{8})_(\d{6})$/);
+    if (!m) return '未知日期';
+    const d = m[1];
+    return d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
+  }
+
+  function matches(ep, q) {
+    if (!q) return true;
+    q = q.toLowerCase();
+    return ep.toLowerCase().indexOf(q) >= 0 || timeOf(ep).indexOf(q) >= 0 || dayOf(ep).indexOf(q) >= 0;
+  }
+
+  function card(doc, ep) {
+    const b = document.createElement('button');
+    b.className = 'ep-card';
+    b.dataset.k = key(doc, ep);
+    b.title = '点击播放 ' + ep;
+    b.onclick = () => playEpisode(doc, ep, b);
+    b.ondblclick = () => window.open(videoUrl(doc, ep), '_blank');
+
+    // 封面（懒加载 + 失败占位）
+    const th = document.createElement('div');
+    th.className = 'thumb';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.src = '/api/typical_cases/' + encodeURIComponent(doc) + '/'
+            + encodeURIComponent(ep) + '/thumb';
+    img.onerror = () => { th.innerHTML = '<span class="noimg">无封面</span>'; };
+    th.appendChild(img);
+
+    // 编号 + 状态图标
+    const cap = document.createElement('div');
+    cap.className = 'cap';
+    const ic = document.createElement('span'); ic.className = 'ic';
+    const nm = document.createElement('span'); nm.textContent = ep;
+    cap.appendChild(ic); cap.appendChild(nm);
+
+    // 收藏星标（阻止冒泡，避免触发播放）
+    const fav = document.createElement('span');
+    fav.className = 'fav' + (FAV.has(key(doc, ep)) ? ' on' : '');
+    fav.textContent = FAV.has(key(doc, ep)) ? '★' : '☆';
+    fav.title = '收藏/取消收藏（置顶）';
+    fav.onclick = (ev) => {
+      ev.stopPropagation();
+      const k = key(doc, ep);
+      if (FAV.has(k)) FAV.delete(k); else FAV.add(k);
+      localStorage.setItem('qc_tc_fav', JSON.stringify([...FAV]));
+      render();
+    };
+
+    b.appendChild(th); b.appendChild(cap); b.appendChild(fav);
+    paint(b);
+    return b;
+  }
+  const chip = card;   // 兼容旧调用名
+
+  function paint(b) {
+    const k = b.dataset.k;
+    const st = STATUS[k] || 'pending';
+    b.className = 'ep-card ' + st
+      + (b.classList.contains('playing') ? ' playing' : '')
+      + (HIST.has(k) ? ' seen' : '');
+    const seen = HIST.has(k) ? ' ✔' : '';
+    const ep = k.split('/')[1];
+    const cap = b.querySelector('.cap');
+    if (cap) {
+      cap.querySelector('.ic').textContent = IC[st];
+      cap.querySelector('span:last-child').textContent = ep + seen;
+    }
+  }
+
+  function render() {
+    const col = $('listCol');
+    col.innerHTML = '';
+    const q = $('q').value.trim();
+    const f = $('filters').querySelector('button.on').dataset.f;
+    if (!DATA.length) {
+      col.innerHTML = '<div class="empty">名单为空：Typical_case/ 下没有数据</div>';
+      return;
+    }
+    // ⭐ 收藏置顶（跨文档，平铺不按日期分组）
+    const favList = [];
+    for (const d of DATA) {
+      for (const ep of d.episodes) {
+        if (FAV.has(key(d.doc, ep)) && matches(ep, q)) favList.push({ doc: d.doc, ep });
+      }
+    }
+    if (favList.length) {
+      const fsec = document.createElement('div');
+      fsec.className = 'doc-section';
+      const fhead = document.createElement('div');
+      fhead.className = 'doc-head';
+      fhead.innerHTML = '<span class="name">⭐ 收藏（置顶）</span>'
+                      + '<span class="badge">' + favList.length + ' 条</span>';
+      const fgrid = document.createElement('div');
+      fgrid.className = 'ep-grid';
+      favList.forEach((it) => fgrid.appendChild(card(it.doc, it.ep)));
+      fsec.appendChild(fhead); fsec.appendChild(fgrid);
+      col.appendChild(fsec);
+    }
+
+    let shown = 0, total = 0;
+    for (const d of DATA) {
+      total += d.episodes.length;
+      const tfv = $('tagSel') ? $('tagSel').value : '';
+      const hits = d.episodes.filter((ep) => {
+        if (!matches(ep, q)) return false;
+        if (tfv && !(TAGS[key(d.doc, ep)] || []).includes(tfv)) return false;
+        const st = STATUS[key(d.doc, ep)];
+        if (f === 'ok') return st === 'ok';
+        if (f === 'bad') return st === 'bad';
+        return true;
+      });
+      if (!hits.length) continue;
+      shown += hits.length;
+      const sec = document.createElement('div');
+      sec.className = 'doc-section';
+      const head = document.createElement('div');
+      head.className = 'doc-head';
+      head.innerHTML = '<span class="name">' + d.doc + '</span>'
+                     + '<span class="badge">' + hits.length + ' 条</span>'
+                     + '<span class="fold">[收起]</span>';
+      head.onclick = () => {
+        const g = sec.querySelector('.ep-grid');
+        const on = g.style.display !== 'none';
+        g.style.display = on ? 'none' : 'grid';
+        head.querySelector('.fold').textContent = on ? '[展开]' : '[收起]';
+      };
+      sec.appendChild(head);
+
+      // 按日期再分一层（默认折叠；搜索时自动展开，否则搜到了看不见）
+      const byDay = {};
+      hits.forEach((ep) => { (byDay[dayOf(ep)] = byDay[dayOf(ep)] || []).push(ep); });
+      const expandAll = !!q;
+      Object.keys(byDay).sort().forEach((day) => {
+        const g1 = document.createElement('div');
+        g1.className = 'date-group';
+        const dh = document.createElement('div');
+        dh.className = 'date-head';
+        const eps = byDay[day];
+        dh.textContent = (expandAll ? '▼ ' : '▶ ') + day + '（' + eps.length + ' 条）';
+        const grid = document.createElement('div');
+        grid.className = 'ep-grid';
+        eps.forEach((ep) => grid.appendChild(chip(d.doc, ep)));
+        if (!expandAll) grid.style.display = 'none';
+        dh.onclick = () => {
+          const on = grid.style.display !== 'none';
+          grid.style.display = on ? 'none' : 'grid';
+          dh.textContent = (on ? '▶ ' : '▼ ') + day + '（' + eps.length + ' 条）';
+        };
+        g1.appendChild(dh); g1.appendChild(grid);
+        sec.appendChild(g1);
+      });
+      col.appendChild(sec);
+    }
+    $('statDocs').textContent = DATA.length;
+    $('statEps').textContent = total;
+  }
+
+  function videoUrl(doc, ep) {
+    return '/api/video/' + encodeURIComponent(doc) + '/' + encodeURIComponent(ep)
+         + '/merged?doc=' + encodeURIComponent(doc);
+  }
+
+  async function probeStatus(doc, ep) {
+    const k = key(doc, ep), url = videoUrl(doc, ep);
+    let st = 0;
+    try {
+      const r = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-1' },
+                                   credentials: 'same-origin' });
+      st = r.status;
+    } catch (e) { st = 0; }
+    if (st === 200 || st === 206) STATUS[k] = 'ok';
+    else if (st === 202) STATUS[k] = 'enc';
+    else if (st === 404) STATUS[k] = 'bad';
+    else STATUS[k] = 'bad';
+    const b = document.querySelector('[data-k="' + k + '"]');
+    if (b) paint(b);
+    updateStats();
+  }
+
+  function updateStats() {
+    let ok = 0, bad = 0;
+    for (const k in STATUS) {
+      if (STATUS[k] === 'ok') ok++;
+      else if (STATUS[k] === 'bad') bad++;
+    }
+    $('statOk').textContent = ok;
+    $('statBad').textContent = bad;
+  }
+
+  function playEpisode(doc, ep, btn) {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    pollN = 0;
+    if (btn) {
+      if (curBtn) curBtn.classList.remove('playing');
+      curBtn = btn; btn.classList.add('playing'); paint(btn);
+    }
+    $('nowPlaying').innerHTML = '正在播放：<b>' + doc + '</b> / ' + ep;
+    $('statNow').textContent = timeOf(ep);
+    $('msg').textContent = '';
+    curTagsKey = key(doc, ep);
+    renderTagbar();
+    renderTagEdit();
+    const v = $('video'), ph = $('ph');
+    v.removeAttribute('src'); v.load(); ph.style.display = 'flex';
+    ph.textContent = '连接视频…';
+    probeAndPlay(doc, ep);
+  }
+
+  async function probeAndPlay(doc, ep) {
+    const ph = $('ph'), v = $('video');
+    const url = videoUrl(doc, ep);
+    let st = 0;
+    try {
+      const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, credentials: 'same-origin' });
+      st = r.status;
+    } catch (e) { st = 0; }
+
+    if (st === 200 || st === 206) {
+      STATUS[key(doc, ep)] = 'ok';
+      ph.style.display = 'none';
+      v.src = url;
+      try { v.currentTime = 0; } catch (e) {}
+      v.play().catch(function () {});
+      markSeen(key(doc, ep));
+    } else if (st === 202) {
+      STATUS[key(doc, ep)] = 'enc';
+      ph.textContent = '该 episode 正在后台编码，请稍候自动刷新…（' + (++pollN) + '/40）';
+      if (pollN < 40) pollTimer = setTimeout(() => probeAndPlay(doc, ep), 4000);
+      else ph.textContent = '编码超时，请稍后重试';
+    } else if (st === 404) {
+      STATUS[key(doc, ep)] = 'bad';
+      ph.textContent = '该 episode 无相机录像（源已归档或缺失）';
+    } else {
+      STATUS[key(doc, ep)] = 'bad';
+      ph.textContent = '视频加载失败（HTTP ' + st + '）';
+      $('msg').textContent = '视频加载失败：' + url;
+    }
+    updateStats();
+  }
+
+  function markSeen(k) {
+    if (HIST.has(k)) return;
+    HIST.add(k);
+    localStorage.setItem('qc_tc_seen', JSON.stringify([...HIST].slice(-2000)));
+  }
+
+  async function loadData() {
+    try {
+      const r = await fetch('/api/typical_cases', { credentials: 'same-origin' });
+      const j = await r.json();
+      if (j && j.ok && Array.isArray(j.cases)) {
+        DATA = j.cases;
+      } else {
+        DATA = [];
+      }
+    } catch (e) {
+      DATA = [];
+      $('msg').textContent = '名单接口请求失败：' + e;
+    }
+    render();
+    buildOrder();
+    probeAll();
+  }
+
+  async function probeAll() {
+    const jobs = [];
+    for (const d of DATA) for (const ep of d.episodes) jobs.push([d.doc, ep]);
+    const N = 6;                       // 并发上限，防把 gvfs 顶到 busy
+    let i = 0;
+    async function worker() {
+      while (i < jobs.length) {
+        const [doc, ep] = jobs[i++];
+        await probeStatus(doc, ep);
+      }
+    }
+    await Promise.all(Array.from({ length: N }, worker));
+  }
+
+  (async () => {
+    try {
+      const r = await fetch('/api/me', { credentials: 'same-origin' });
+      const j = await r.json();
+      if (j && j.ok && j.user_name) $('me').textContent = '当前用户：' + j.user_name;
+    } catch (e) { /* 未登录也不拦，只读页 */ }
+  })();
+
+  // ── 扁平导航序列 ──────────────────────────────
+  function buildOrder() {
+    ORDER = [];
+    for (const d of DATA) for (const ep of d.episodes) ORDER.push({ doc: d.doc, ep });
+    $('pos').textContent = ORDER.length ? '1/' + ORDER.length : '-';
+  }
+
+  function goto(i) {
+    if (!ORDER.length) return;
+    if (i < 0) i = ORDER.length - 1;
+    if (i >= ORDER.length) i = 0;
+    curIdx = i;
+    const it = ORDER[i];
+    $('pos').textContent = (i + 1) + '/' + ORDER.length;
+    playEpisode(it.doc, it.ep);
+  }
+
+  $('btnPrev').onclick = () => goto(curIdx - 1);
+  $('btnNext').onclick = () => goto(curIdx + 1);
+
+  // ── 键盘：←/→ 切换，空格 播放/暂停 ─────────────
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (e.key === 'ArrowLeft') { goto(curIdx - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { goto(curIdx + 1); e.preventDefault(); }
+    else if (e.key === ' ') {
+      const v = $('video');
+      if (v.src) { v.paused ? v.play() : v.pause(); }
+      e.preventDefault();
+    }
+  });
+
+  // ── 布局：拖拽宽度 + 收起列表 ──────────────────
+  (function () {
+    const g = $('gutter'), pc = $('playerCol'), main = $('main');
+    let dragging = false;
+    g.addEventListener('mousedown', (e) => { dragging = true; e.preventDefault(); });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const rect = main.getBoundingClientRect();
+      let w = e.clientX - rect.left;
+      w = Math.max(320, Math.min(w, rect.width - 200));
+      pc.style.width = w + 'px';
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    $('btnCollapse').onclick = () => {
+      document.body.classList.toggle('collapsed');
+      $('btnCollapse').textContent =
+        document.body.classList.contains('collapsed') ? '展开列表' : '收起列表';
+    };
+  })();
+
+  // ── 导出当前名单 ──────────────────────────────
+  $('btnExport').onclick = () => {
+    const lines = [];
+    for (const d of DATA) for (const ep of d.episodes) lines.push(d.doc + '\t' + ep);
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'typical_cases.txt';
+    a.click();
+  };
+
+  // 导出标签（本地兜底备份）：标签已存服务端，但导出一份便于离线留档/迁移
+  $('btnExportTags').onclick = () => {
+    const blob = new Blob([JSON.stringify(TAGS, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'typical_case_tags_' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
+  // ── 随机抽检：从「可播」里随机抽一个 ───────────
+  $('btnRandom').onclick = () => {
+    const pool = [];
+    for (const d of DATA) {
+      for (const ep of d.episodes) {
+        if (STATUS[key(d.doc, ep)] === 'ok') pool.push({ doc: d.doc, ep });
+      }
+    }
+    if (!pool.length) {
+      $('msg').textContent = '还没有探测到可播放的 episode（等状态探测跑完再试）';
+      return;
+    }
+    const it = pool[Math.floor(Math.random() * pool.length)];
+    $('msg').textContent = '';
+    playEpisode(it.doc, it.ep);
+  };
+
+  // ── 无视频面板：列出所有探测失败的 ep ──────────
+  function renderBadPanel() {
+    const rows = [];
+    for (const d of DATA) {
+      for (const ep of d.episodes) {
+        if (STATUS[key(d.doc, ep)] === 'bad') rows.push({ doc: d.doc, ep });
+      }
+    }
+    $('badCount').textContent = rows.length;
+    const p = $('badPanel');
+    if (!rows.length) {
+      p.innerHTML = '<div class="hd">⚠ 无视频（0）</div>'
+                  + '<div class="tip">当前没有探测到无视频的 episode。</div>';
+      return;
+    }
+    let html = '<div class="hd">⚠ 无视频（' + rows.length + ' 条）</div>'
+      + '<div class="tip">这些 episode 的视频产物缺失（源可能还在回收站未归档）。'
+      + '归档后刷新页面即可。</div>';
+    rows.forEach((r) => {
+      html += '<div class="row" data-doc="' + r.doc + '" data-ep="' + r.ep + '">'
+            + r.doc + ' / ' + r.ep + '</div>';
+    });
+    p.innerHTML = html;
+    p.querySelectorAll('.row').forEach((el) => {
+      el.onclick = () => playEpisode(el.dataset.doc, el.dataset.ep);
+    });
+  }
+
+  $('btnBad').onclick = () => {
+    const p = $('badPanel');
+    if (p.style.display === 'none') { renderBadPanel(); p.style.display = 'block'; }
+    else p.style.display = 'none';
+  };
+
+  // ── 标签：视频顶部显示 / 编辑 / 筛选 ──────────────────────────
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderTagbar() {
+    const tags = curTagsKey ? (TAGS[curTagsKey] || []) : [];
+    const el = $('vlabel');
+    if (!tags.length) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    el.innerHTML = tags.map((t) => '<span class="vlchip">' + esc(t) + '</span>').join('');
+  }
+
+  function renderTagEdit() {
+    const cur = curTagsKey ? (TAGS[curTagsKey] || []) : [];
+    $('teCur').innerHTML = cur.length
+      ? cur.map((t) => '<span class="tagchip on" data-t="' + esc(t) + '">' + esc(t) + ' ✕</span>').join('')
+      : '<span class="taghint">尚无标签，点下面添加</span>';
+    $('teAll').innerHTML = ALL_TAGS.filter((t) => cur.indexOf(t) < 0)
+      .map((t) => '<span class="tagchip add" data-t="' + esc(t) + '">+ ' + esc(t) + '</span>').join('')
+      || '<span class="taghint">还没有历史标签</span>';
+    $('teCur').querySelectorAll('.tagchip.on').forEach((el) => {
+      el.onclick = () => setTags(cur.filter((t) => t !== el.dataset.t));
+    });
+    $('teAll').querySelectorAll('.tagchip.add').forEach((el) => {
+      el.onclick = () => setTags(cur.concat([el.dataset.t]));
+    });
+  }
+
+  function fillTagSel() {
+    const sel = $('tagSel');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">全部标签</option>'
+      + ALL_TAGS.map((t) => '<option' + (t === cur ? ' selected' : '') + '>'
+        + esc(t) + '</option>').join('');
+  }
+
+  // 标签持久化：服务端 tags.json 为主（跨设备/跨浏览器/可协作/不随清缓存消失），
+  // localStorage 为兜底（服务端不可用时标签也不能丢）。
+  // ⚠️ 2026-10-28 修复回归：第二版曾把服务端的 fetch 读写整段删掉、只剩 localStorage，
+  //    结果换浏览器/清缓存后标签全没（服务端数据还在却没人去读）。现已恢复。
+  const LS_TAGS = 'qc_tc_tags';
+
+  function _saveLocalTags() {
+    try { localStorage.setItem(LS_TAGS, JSON.stringify(TAGS)); } catch (e) {}
+  }
+  function _loadLocalTags() {
+    try {
+      const raw = localStorage.getItem(LS_TAGS);
+      if (raw) return JSON.parse(raw) || {};
+    } catch (e) {}
+    return {};
+  }
+  function _recomputeAllTags() {
+    ALL_TAGS = [...new Set(Object.values(TAGS).flat())].sort();
+  }
+
+  async function setTags(tags) {
+    if (!curTagsKey) return;
+    const i = curTagsKey.indexOf('/');
+    const doc = curTagsKey.slice(0, i), ep = curTagsKey.slice(i + 1);
+    let ok = false, err = '';
+    try {
+      const r = await fetch('/api/typical_cases/' + encodeURIComponent(doc) + '/'
+        + encodeURIComponent(ep) + '/tags', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags })
+      });
+      const j = await r.json();
+      if (j && j.ok) ok = true;
+      else err = (j && j.error) || ('HTTP ' + r.status);
+    } catch (e) { err = e.message || String(e); }
+    // 无论服务端成败都更新本机（服务端不可用时标签不能丢），但必须明确告知用户
+    if (tags.length) TAGS[curTagsKey] = tags; else delete TAGS[curTagsKey];
+    _recomputeAllTags();
+    _saveLocalTags();
+    fillTagSel(); renderTagbar(); renderTagEdit(); render();
+    $('msg').textContent = ok ? ''
+      : '标签仅存本机（服务端保存失败：' + err + '）——换设备或清缓存会丢，请点「导出标签」备份';
+  }
+
+  async function loadTags() {
+    // 先读本机（界面立刻可用），再拉服务端覆盖；服务端失败则保留本机数据
+    Object.assign(TAGS, _loadLocalTags());
+    _recomputeAllTags();
+    fillTagSel();
+    let srv = null, serr = '';
+    try {
+      const r = await fetch('/api/typical_cases/tags', { credentials: 'same-origin' });
+      const j = await r.json();
+      if (j && j.ok) srv = j.tags || {};
+      else serr = (j && j.error) || ('HTTP ' + r.status);
+    } catch (e) { serr = e.message || String(e); }
+    if (srv === null) {
+      $('msg').textContent = '服务端标签读取失败（' + serr + '）——当前显示本机缓存';
+      return;
+    }
+    // 服务端为准；本机独有的条目（第二版时期打的）保留下来，并回传服务端补齐
+    const merged = Object.assign({}, srv);
+    const backfill = [];
+    Object.keys(TAGS).forEach(k => {
+      if (!merged[k] && (TAGS[k] || []).length) { merged[k] = TAGS[k]; backfill.push(k); }
+    });
+    Object.keys(TAGS).forEach(k => delete TAGS[k]);
+    Object.assign(TAGS, merged);
+    _recomputeAllTags();
+    _saveLocalTags();
+    fillTagSel();
+    // 回传本机独有条目（逐条 POST；失败不影响使用，本机仍有）
+    for (const k of backfill) {
+      const i = k.indexOf('/');
+      try {
+        await fetch('/api/typical_cases/' + encodeURIComponent(k.slice(0, i)) + '/'
+          + encodeURIComponent(k.slice(i + 1)) + '/tags', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tags: merged[k] })
+        });
+      } catch (e) { /* 回传失败：本机仍保留，不阻断 */ }
+    }
+  }
+
+  $('btnTag').onclick = () => {
+    const p = $('tagedit');
+    const show = !p.style.display || p.style.display === 'none';
+    p.style.display = show ? 'block' : 'none';
+    if (show) renderTagEdit();
+  };
+  $('teAdd').onclick = () => {
+    const inp = $('teInput');
+    const t = inp.value.trim();
+    if (!t || !curTagsKey) return;
+    const cur = TAGS[curTagsKey] || [];
+    if (cur.indexOf(t) < 0) setTags(cur.concat([t]));
+    inp.value = '';
+  };
+  $('teInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('teAdd').click(); });
+  $('tagSel').addEventListener('change', render);
+
+
+  // ── 搜索 / 过滤 ───────────────────────────────
+  $('q').addEventListener('input', render);
+  $('filters').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $('filters').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    render();
+  });
+
+  (async () => { await loadTags(); loadData(); })();
+</script>
+</body>
+</html>

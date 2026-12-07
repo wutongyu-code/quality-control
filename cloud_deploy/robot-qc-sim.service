@@ -1,0 +1,16 @@
+[Unit]
+Description=Robot QC Demo Simulator (公网常驻演示数据)
+After=robot-qc-listener.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/robot_qc/cloud_deploy
+ExecStart=/usr/bin/python3 /opt/robot_qc/cloud_deploy/mqtt_simulator.py --forever --broker 127.0.0.1:1883
+Restart=always
+RestartSec=3
+User=root
+StandardOutput=append:/opt/robot_qc/logs/sim.log
+StandardError=append:/opt/robot_qc/logs/sim.log
+
+[Install]
+WantedBy=multi-user.target

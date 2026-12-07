@@ -1,0 +1,109 @@
+# ===== robot-qc git 忽略规则 =====
+# 只纳源码，排除数据与产物
+*.h5
+*.db
+*.sqlite
+*.sqlite3
+*.tmp
+state.json
+*.log
+
+__pycache__/
+*.pyc
+*.pyo
+
+venv/
+.venv/
+
+*.bak
+*.bak.*
+*.bak*
+*.gvfs_bak*
+
+*_backup_*.json
+labels_backup_*.json
+
+/backups/
+/extracted_in/
+/extracted_in_0724/
+/extracted_raw/
+/extracted_raw_0724/
+/raw_export/
+/.import_staging/
+/documents/
+/logs/
+/run/
+/cloud_deploy/imports/
+/cloud_deploy/documents/
+/cloud_deploy/server_update_0729/
+/cloud_deploy/data_clean_method/real/
+/multi_user_qc/logs/
+
+/cloud_deploy/write_dashboard_8090.py
+/cloud_deploy/restore_dashboard_d.py
+
+.env
+.broker.env
+
+.DS_Store
+Thumbs.db
+*.swp
+.export.env
+
+# 调试/压测脚本不入库（sse_stress / probe_* 为本地压测，勿提交）
+multi_user_qc/tools/sse_stress.py
+multi_user_qc/tools/probe_*.py
+
+# 密钥 / 临时 / 调试产物（勿提交）
+multi_user_qc/admins.secret.json
+*.db-shm
+*.db-wal
+multi_user_qc/verify_flask_endpoint_server.py
+
+# 部署快照（非源码，勿提交）
+robot_qc_muqc_latest.tar.gz
+
+# --- 本地布局残留 / scratch / 备份（2026-11-06 对齐时补回，防 git add -A 误扫）---
+_ref_tool/
+tools/
+annotator_scope.txt
+annotator_task_breakdown.json
+annotator_initial_v2e4ee79.html
+.rollback_*.py
+.ua/
+scripts/_*.txt
+scripts/_*.json
+scripts/_*.log
+*.reset_bak
+*.scope_bak
+*.autopass_bak
+*.fframes_bak
+*.fincre_bak
+*.mainf_bak
+
+# 运行期视频缓存（SMB merged.mp4 的本地副本 + T2 flock 信号量文件）
+# 位于 BASE_DIR/video_cache（即 ~/robot_qc/video_cache），纯运行时产物，
+# 体积可达数 GB，严禁入库（否则 auto-backup 每 5min 会把 mp4 推上 GitHub）。
+# 注意：此规则只忽略目录，不影响被跟踪的源码文件 video_cache.py。
+/video_cache/
+
+# 视频编码 worker 的 flock 单例锁文件（video_encode_worker.py 运行期创建）
+multi_user_qc/.video_worker.lock
+
+# --- 运维/调试脚本与运行时 junk（dfd11c6 独有，统一补回，防 add -A 误入库）---
+*.egg-info/
+*.pid
+*.lock
+dedup_assignment_slots.py
+rebuild_index_json.py
+robot_qc_auto_backup.sh
+verify_flask_endpoint_server.py
+robot_qc-tools/*.tmp.hdf5
+*.tmp.hdf5
+# backup self-test 1790150165
+# backup self-test 1790152573
+# backup self-test 1790152969
+video_cache/
+multi_user_qc/backend/mobileclip_blt.ts
+multi_user_qc/backend/.mobileclip_blt.ts.*.part
+*.part

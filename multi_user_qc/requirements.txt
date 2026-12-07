@@ -1,0 +1,8 @@
+flask>=2.3.0
+gunicorn>=21.0.0
+gevent>=23.0.0
+h5py>=3.7.0
+imageio>=2.31.0
+Pillow>=9.0.0
+# 注：视频编码用系统 ffmpeg CLI（子进程调用），不需要 opencv/imageio-ffmpeg 等大包。
+# 依赖：服务器需有 ffmpeg 命令（大多数 Linux 发行版自带）。

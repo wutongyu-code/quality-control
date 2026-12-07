@@ -1,0 +1,64 @@
+{
+    admin off
+}
+
+:8000 {
+    # ① 静态前端资源直接发，绕过 gunicorn（目前主要是 /static/chart.umd.js；其余资源多为内联）
+    handle_path /static/* {
+        root * /home/lijingjun/robot_qc/multi_user_qc/static
+        file_server
+        header {
+            Accept-Ranges bytes
+        }
+    }
+
+    # ⑤ 视频卸载：/api/video 经 gunicorn 鉴权 + 缓存命中判定后回 X-Accel-Redirect，
+    # Caddy file_server 直接发本地缓存文件（sendfile，绕开 gunicorn 字节流，解放
+    # gevent worker 不被慢客户端长视频流占住）。HTTP Range 由 file_server 原生支持。
+    # 仅当 gunicorn 响应带 X-Accel-Redirect 时才走 file_server；202/404/JSON 等普通
+    # 响应原样透传（编码中 / 无录像场景不受影响）。
+    handle /api/video/* {
+        reverse_proxy 127.0.0.1:8800 {
+            @accel header X-Accel-Redirect *
+            handle_response @accel {
+                root * {env.CADDY_VIDEO_ROOT}
+                rewrite * {rp.header.X-Accel-Redirect}
+                file_server
+            }
+        }
+    }
+
+    # 标注模型服务（8100）经已放行的 8000 反代：浏览器只跟 8000 通信，
+    # 不依赖沙箱加白 8100 或 SSH 隧道。下列端点均为 8100 模型接口
+    # （frontend/annotator.html 的「模型接口」留空时默认走本页地址→即 8000→此处）。
+    # 顺序在 catch-all 之前，优先匹配；路径与 8000 自身 /api/* 不冲突。
+    handle /segment {
+        reverse_proxy 127.0.0.1:8100
+    }
+    handle /detect {
+        reverse_proxy 127.0.0.1:8100
+    }
+    handle /track {
+        reverse_proxy 127.0.0.1:8100
+    }
+    handle /annotate_video {
+        reverse_proxy 127.0.0.1:8100
+    }
+    handle /annotate_video_upload {
+        reverse_proxy 127.0.0.1:8100
+    }
+    handle /annotate_video_visual {
+        reverse_proxy 127.0.0.1:8100
+    }
+    # /health 代理到 8100，兼作「代理是否生效」的探针（8000/health 现在返回 8100 健康）
+    handle /health {
+        reverse_proxy 127.0.0.1:8100
+    }
+
+    # 其余全部反代到 gunicorn（127.0.0.1:8800）
+    reverse_proxy 127.0.0.1:8800 {
+        health_uri /api/health
+        health_interval 10s
+        fail_duration 5s
+    }
+}

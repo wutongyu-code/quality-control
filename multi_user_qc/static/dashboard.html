@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>轮式机器人多机数据采集质检监控台</title>
+<!-- Chart.js 本地引入（离线可用，不依赖 CDN） -->
+<script src="/static/chart.umd.js"></script>
+<!-- 离线优先标注队列（原生 IndexedDB，零依赖） -->
+<script src="/static/offline_queue.js"></script>
+<style>
+:root{
+  --bg:#f0f2f5; --card:#fff; --text:#1a1a2e; --muted:#6b7280; --border:#e5e7eb;
+  --primary:#2563eb; --primary-l:#dbeafe; --green:#16a34a; --green-l:#dcfce7;
+  --amber:#d97706; --amber-l:#fef3c7; --red:#dc2626; --red-l:#fee2e2;
+  --shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  background:var(--bg);color:var(--text);line-height:1.6}
+.header{background:linear-gradient(135deg,#1e3a5f,#2563eb);color:#fff;padding:18px 32px;
+  display:flex;align-items:center;justify-content:space-between}
+.header h1{font-size:20px;font-weight:700}
+.header .sub{font-size:12px;opacity:.85;margin-top:2px}
+.header .doc-badge{display:inline-block;margin-left:12px;padding:2px 10px;border-radius:12px;
+  background:rgba(255,255,255,.18);font-size:12px;font-weight:500;vertical-align:middle}
+.live{display:flex;align-items:center;gap:8px;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.7);
+  animation:pulse 1.6s infinite}
+/* 离线优先：待同步徽标（P0 离线标注缓存） */
+.offline-badge{display:none;align-items:center;gap:6px;font-size:13px;padding:4px 12px;border-radius:20px;
+  background:#fef2f2;color:#dc2626;border:1px solid #fecaca;font-weight:600}
+.offline-badge .ob-dot{width:8px;height:8px;border-radius:50%;background:#dc2626}
+.offline-badge.syncing{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.offline-badge.syncing .ob-dot{background:#f59e0b}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(74,222,128,.7)}70%{box-shadow:0 0 0 8px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+.main{padding:24px 32px;max-width:1500px;margin:0 auto}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:20px}
+.stat-card{background:var(--card);border-radius:10px;box-shadow:var(--shadow);padding:20px;border-left:4px solid var(--primary)}
+.stat-card.green{border-left-color:var(--green)}
+.stat-card.amber{border-left-color:var(--amber)}
+.stat-label{font-size:13px;color:var(--muted);margin-bottom:6px}
+.stat-value{font-size:30px;font-weight:700}
+.stat-sub{font-size:12px;color:var(--muted);margin-top:4px}
+.stat-header-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.stat-header-row .stat-label{margin-bottom:0}
+.stat-header-row .stat-value{font-size:26px;line-height:1}
+.card{background:var(--card);border-radius:10px;box-shadow:var(--shadow);padding:22px;margin-bottom:20px}
+.card-title{font-size:16px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.card-title::before{content:'';width:4px;height:18px;background:var(--primary);border-radius:2px}
+.card-title .right{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted)}
+.card-title .back-btn{margin-left:auto;font-size:13px;padding:4px 12px;border:1px solid var(--border);
+  border-radius:6px;background:#fff;color:var(--primary);cursor:pointer}
+.card-title .back-btn:hover{background:var(--primary-l)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{background:#f8fafc;padding:10px;text-align:left;font-weight:600;color:var(--muted);
+  border-bottom:2px solid var(--border);white-space:nowrap}
+tbody td{padding:10px;border-bottom:1px solid var(--border)}
+tbody tr:hover{background:#f8fafc}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600}
+.b-collecting{background:var(--amber-l);color:var(--amber)}
+.b-finished{background:var(--green-l);color:var(--green)}
+.q-smooth{background:var(--green-l);color:var(--green)}
+.q-marginal{background:var(--amber-l);color:var(--amber)}
+.q-bad{background:var(--red-l);color:var(--red)}
+.q-unknown{background:#e5e7eb;color:var(--muted)}
+.assign-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:linear-gradient(135deg,#065f46,#047857);color:#fff;padding:10px 16px;
+  border-radius:10px;margin-bottom:16px;font-size:13px;font-weight:600;box-shadow:var(--shadow)}
+.assign-bar .assign-people{font-weight:400;opacity:.9;font-size:12px}
+.hz-badge{background:var(--primary-l);color:var(--primary);padding:2px 8px;border-radius:6px;font-weight:600;font-size:12px}
+.empty{text-align:center;padding:40px;color:var(--muted);font-size:14px}
+#machCardTable th, #machCardTable td{padding:5px 6px;font-size:11px;white-space:nowrap}
+#machCardTable th{background:#f8fafc;color:var(--muted);font-weight:600}
+/* 可下钻卡片(按类型 / 采集会话明细 共用) */
+.type-card{background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;cursor:pointer;transition:background .15s}
+.type-card:hover{background:#eef2ff}
+.type-head{display:flex;justify-content:space-between;align-items:center}
+.type-name{font-size:15px;font-weight:700}
+.type-meta{color:var(--muted);font-size:12px;font-weight:400}
+.type-right{text-align:right}
+.type-right .big{font-size:18px;font-weight:700}
+.type-right .sub{color:var(--muted);font-size:12px}
+.chev{transition:transform .2s;color:var(--muted);margin-left:8px}
+.type-card.open .chev{transform:rotate(90deg)}
+.drill{display:none;margin-top:12px}
+.type-card.open .drill{display:block}
+.time-cell{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.copy-btn{font-size:11px;padding:1px 7px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted);cursor:pointer;flex:0 0 auto}
+.copy-btn:hover{background:#eef2ff;color:var(--primary);border-color:var(--primary)}
+.copy-btn.copied{background:var(--green);color:#fff;border-color:var(--green)}
+
+/* ===== 搜索栏 ===== */
+.search-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+.search-bar label{font-size:13px;color:var(--muted)}
+.search-bar input[type=datetime-local], .search-bar select{
+  padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:#fff}
+.btn{padding:5px 16px;border:0;border-radius:6px;background:var(--primary);color:#fff;font-size:13px;cursor:pointer}
+.btn:hover{filter:brightness(1.05)}
+.btn.secondary{background:var(--muted)}
+.free-search{margin:0 0 14px}
+.free-search input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;box-sizing:border-box}
+
+/* ===== 逐回合查看器：历史回放(双相机合成视频) + 关节折线(下) ===== */
+.jv-rec-dot{position:absolute;top:8px;right:8px;display:flex;align-items:center;gap:4px;z-index:2}
+.jv-rec-dot .jv-dot{width:7px;height:7px;border-radius:50%;background:#E24B4A;animation:blink 1s infinite}
+.jv-rec-dot .jv-label{font-size:10px;color:#444}
+.jv-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.jv-cell{background:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 4px;display:flex;flex-direction:column;overflow:hidden}
+.jv-cell .ctop{display:flex;align-items:center;justify-content:space-between;font-size:8px;margin-bottom:1px;gap:3px;line-height:1.2}
+.jv-cell .ctop .jname{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78%}
+.jv-cell .ctop .vals{color:var(--muted);flex-shrink:0;font-size:8px}
+.jv-cell .cchart{flex:1;min-height:48px;position:relative}
+.jbtn{font-size:11px;padding:2px 8px;border:1px solid var(--primary);color:var(--primary);background:#fff;border-radius:6px;cursor:pointer}
+.jbtn:hover{background:var(--primary-l)}
+.jc-panel{border:1px dashed var(--primary);border-radius:10px;padding:12px;background:#fff}
+.jc-head{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.jc-sub{font-size:12px;color:var(--muted);margin:4px 0 10px}
+.ep-pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 4px;padding-top:12px;border-top:1px dashed var(--border);font-size:12px;color:var(--muted)}
+.ep-pager .pg-ind{font-weight:600;color:var(--text)}
+.ep-pager .pg-jump input{width:60px;padding:2px 6px;border:1px solid var(--border);border-radius:6px}
+.ep-pager .pg-strip{display:inline-flex;gap:4px;flex-wrap:wrap;margin-left:4px}
+.ep-pager .pg-num{padding:2px 8px}
+.ep-pager .pg-num.cur{background:var(--primary);color:#fff;border-color:var(--primary)}
+.ep-pager .pg-ellipsis{color:var(--muted);padding:0 2px}
+#epResults{overflow-x:auto}
+#epResults table th, #epResults table td{padding:6px 8px;white-space:nowrap;font-size:12px}
+#epResults table thead th{background:#f8fafc;font-weight:600;color:var(--muted)}
+.lbl-sel{font-size:12px;padding:2px 4px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer}
+.note-in{font-size:12px;padding:2px 4px;border:1px solid var(--border);border-radius:6px;width:4.5em;min-width:56px}
+.lbl-tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
+.lbl-pass{background:var(--green-l);color:var(--green)}
+.lbl-fail{background:var(--red-l);color:var(--red)}
+.lbl-none{background:#e5e7eb;color:var(--muted)}
+/* 历史回放窗口：双相机合成视频 + 单关节折线图 */
+.jc-body{display:block;margin-top:4px}
+.jc-replay{
+  width:100%;max-width:900px;margin:0 auto 16px;border:1px solid var(--border);border-radius:10px;padding:14px;background:#0f172a;
+  display:grid;grid-template-columns:120px 1fr 120px;grid-template-rows:auto 1fr auto;gap:18px;
+}
+.rp-head{grid-column:1/4;display:flex;align-items:center;gap:8px;margin-bottom:0;font-size:12px;color:#cbd5e1}
+.rp-play{font-size:12px;padding:3px 12px;border:0;border-radius:6px;background:#22c55e;color:#06240f;font-weight:600;cursor:pointer}
+.rp-play.playing{background:#f59e0b;color:#3a2606}
+.rp-rotate{font-size:12px;padding:3px 12px;border:0;border-radius:6px;background:#3b82f6;color:#04122e;font-weight:600;cursor:pointer}
+.rp-rotate.active{background:#1d4ed8;color:#eaf1ff}
+.rp-video-merged.rotated-180{transform:rotate(180deg)}
+.rp-progress{width:100%;margin-top:0;accent-color:#22c55e}
+.rp-progress-wrap{grid-column:1/4;display:flex;align-items:center;gap:8px}
+.rp-time-cur,.rp-time-dur{font-size:11px;color:#94a3b8;min-width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.rp-videos{grid-column:2;position:relative;display:flex;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+.rp-cam{position:relative;flex:1;min-width:0}
+.rp-cam video{width:100%;height:100%;object-fit:cover;display:block;background:#000}
+.rp-cam-label{position:absolute;top:6px;left:6px;font-size:10px;color:#e2e8f0;background:rgba(0,0,0,.45);padding:1px 6px;border-radius:4px;z-index:2}
+.rp-cam-divider{width:2px;background:#22c55e;align-self:stretch;z-index:3}
+.rp-novideo{margin:auto;color:#94a3b8;font-size:12px;text-align:center;line-height:1.6}
+.rp-novideo span{font-size:11px;color:#64748b}
+.jc-curves{width:100%;padding-right:4px}
+.jv-sec-title{font-size:12px;font-weight:600;color:var(--muted);margin:4px 0 8px}
+.vid-col-left,.vid-col-right{display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;gap:14px;padding:8px 0}
+.vid-btn{padding:10px 6px;border:1px solid transparent;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.12);width:100%;white-space:nowrap;transition:transform .08s,box-shadow .15s}
+.vid-btn:hover{transform:translateY(-1px);box-shadow:0 4px 10px rgba(0,0,0,.18)}
+.vid-pass{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+.vid-fail{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+.vid-prev,.vid-next{background:#f3f4f6;color:#374151;border-color:#e5e7eb}
+.vid-prev:hover,.vid-next:hover{background:#e5e7eb}
+/* 标注强制弹窗 */
+#labelModal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;align-items:center;justify-content:center}
+#labelModal .lm-box{background:#fff;border-radius:14px;width:440px;max-width:92vw;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#labelModal .lm-title{font-size:17px;font-weight:700;margin-bottom:2px}
+#labelModal .lm-sub{font-size:12px;color:var(--muted);margin-bottom:14px}
+#labelModal textarea{width:100%;height:130px;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:13px;resize:vertical;box-sizing:border-box}
+#labelModal .lm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.err-banner{background:var(--red-l);color:var(--red);padding:12px 16px;border-radius:8px;margin-bottom:16px;font-size:13px}
+/* 长文本单元格 */
+.desc-txt{font-size:12px;color:var(--text);line-height:1.4}
+.desc-trunc{cursor:pointer;color:var(--primary);border-bottom:1px dashed var(--primary)}
+.desc-trunc:hover{color:#1d4ed8;border-bottom-color:#1d4ed8}
+/* 文本查看弹窗 */
+#textPopup{display:none;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;align-items:center;justify-content:center}
+#textPopup .tp-box{background:#fff;border-radius:14px;width:520px;max-width:92vw;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#textPopup .tp-title{font-size:15px;font-weight:700;margin-bottom:10px}
+#textPopup .tp-body{font-size:13px;line-height:1.8;color:var(--text);max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#f8fafc;padding:14px;border-radius:8px;border:1px solid var(--border)}
+#textPopup .tp-close{margin-top:14px;text-align:right}
+/* 离线回放冲突：双值核对面板（P1） */
+#conflictModal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2100;align-items:center;justify-content:center;overflow:auto;padding:20px}
+#conflictModal .cm-box{background:#fff;border-radius:14px;width:680px;max-width:94vw;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#conflictModal .cm-title{font-size:17px;font-weight:700;margin-bottom:2px;color:#b45309}
+#conflictModal .cm-sub{font-size:12px;color:var(--muted);margin-bottom:14px}
+#conflictModal .cm-row{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px;background:#fffbeb}
+#conflictModal .cm-eid{font-size:13px;font-weight:700;margin-bottom:8px}
+#conflictModal .cm-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#conflictModal .cm-col{border-radius:8px;padding:10px;font-size:12px;line-height:1.7}
+#conflictModal .cm-col.cm-server{background:#eff6ff;border:1px solid #bfdbfe}
+#conflictModal .cm-col.cm-local{background:#f0fdf4;border:1px solid #bbf7d0}
+#conflictModal .cm-col-h{font-weight:700;margin-bottom:6px}
+#conflictModal .cm-note{white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto;background:rgba(255,255,255,.6);padding:6px 8px;border-radius:6px;margin-top:4px}
+#conflictModal .cm-row-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:10px}
+#conflictModal .cm-btn-server{padding:7px 14px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:8px;font-size:12px;cursor:pointer}
+#conflictModal .cm-btn-local{padding:7px 14px;border:0;background:var(--green);color:#fff;border-radius:8px;font-size:12px;cursor:pointer}
+#conflictModal .cm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px}
+/* 关键帧导出弹窗（Keyframes） */
+#kfModal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2200;align-items:center;justify-content:center;overflow:auto;padding:20px}
+#kfModal .kf-box{background:#fff;border-radius:14px;width:420px;max-width:94vw;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#kfModal .kf-title{font-size:17px;font-weight:700;margin-bottom:2px;color:#1d4ed8}
+#kfModal .kf-sub{font-size:12px;color:var(--muted);margin:6px 0 14px}
+#kfModal .kf-hint{font-size:12px;color:var(--muted);margin:4px 0 12px;line-height:1.5}
+#kfModal label{display:block;font-size:13px;margin-bottom:6px;color:#334155}
+#kfModal input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px}
+#kfModal .kf-err{font-size:12px;min-height:18px;margin-top:8px}
+#kfModal .kf-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+#kfModal .kf-btn-cancel{padding:7px 18px;border:1px solid var(--border);background:#f8fafc;color:#475569;border-radius:8px;font-size:12px;cursor:pointer}
+#kfModal .kf-btn-ok{padding:7px 18px;border:0;background:var(--green);color:#fff;border-radius:8px;font-size:12px;cursor:pointer}
+.rp-keyframe{font-size:12px;padding:3px 12px;border:0;border-radius:6px;background:#a855f7;color:#fff;font-weight:600;cursor:pointer;margin-left:auto}
+.rp-kf-badge{display:none;font-size:11px;padding:2px 8px;border-radius:6px;background:#dcfce7;color:#16a34a;font-weight:600}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>轮式机器人多机数据采集质检监控台<span class="doc-badge" id="docBadge">—</span></h1>
+    <div class="sub">HDF5 分布式数据源 · 自动扫描元数据 / 算频率 / 生成质检摘要 · 多人并发标注</div>
+  </div>
+  <div class="live"><span class="dot"></span><span id="liveText">连接中</span></div>
+  <div id="offlineBadge" class="offline-badge"><span class="ob-dot"></span><span id="obText">离线待同步</span></div>
+</div>
+<div id="roBanner" style="display:none;margin:0 0 12px;padding:8px 14px;border-radius:8px;background:#1e3a5f;color:#7dd3fc;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between"><span>👁 只读模式 · 不可提交标注（他人可同时编辑）</span><button class="btn" id="exitReadonly" style="padding:3px 14px;font-size:12px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;cursor:pointer">✕ 退出只读查看</button></div>
+<div id="lockNote" style="display:none;margin:0 0 12px;padding:8px 14px;border-radius:8px;background:#7c2d12;color:#fdba74;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between"><span></span><button class="btn" id="exitEdit" style="padding:3px 14px;font-size:12px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;cursor:pointer">✕ 退出编辑</button></div>
+
+<div class="main" id="mainArea">
+  <div id="errBox"></div>
+
+  <details class="ops-panel" id="opsPanel" style="margin:0 0 16px;border:1px solid var(--border);border-radius:10px;background:var(--panel)">
+    <summary style="cursor:pointer;padding:12px 16px;font-weight:600;font-size:14px">📊 运维监控 · 服务状态 / 导出队列 / SMB 写入</summary>
+    <div style="padding:12px 16px">
+      <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+        <div class="stat-card"><div class="stat-label">运行时长</div><div class="stat-value" id="ops-uptime">—</div></div>
+        <div class="stat-card"><div class="stat-label">版本</div><div class="stat-value" id="ops-version">—</div></div>
+        <div class="stat-card"><div class="stat-label">活跃会话</div><div class="stat-value" id="ops-sessions">—</div></div>
+        <div class="stat-card"><div class="stat-label">DB / SMB源</div><div class="stat-value" id="ops-health">—</div></div>
+      </div>
+      <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);margin-top:10px">
+        <div class="stat-card"><div class="stat-label">导出队列</div><div class="stat-value" id="ops-eqdepth">—</div></div>
+        <div class="stat-card"><div class="stat-label">导出成功/失败</div><div class="stat-value" id="ops-exports">—</div></div>
+        <div class="stat-card"><div class="stat-label">SMB写入</div><div class="stat-value" id="ops-smbqc">—</div></div>
+      </div>
+      <div id="ops-lasterr" style="margin-top:10px;font-size:12px;color:var(--muted)">最近导出失败：—</div>
+      <div style="margin-top:12px">
+        <div style="font-weight:600;font-size:13px;margin-bottom:6px">文档锁占用</div>
+        <div id="ops-lock-table" style="font-size:12px"></div>
+      </div>
+    </div>
+  </details>
+
+  <!-- 统计卡：3 列 -->
+  <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);align-items:stretch">
+    <div class="stat-card">
+      <div class="stat-header-row">
+        <span class="stat-label">在线机器数</span>
+        <span class="stat-value" id="s-mach">—</span>
+      </div>
+      <div class="stat-sub">Robot Wifi 设备</div>
+      <div style="margin-top:10px;max-height:250px;overflow:auto">
+        <div id="machEmpty" class="empty" style="padding:14px;font-size:12px">等待数据…</div>
+        <table id="machCardTable" style="display:none;font-size:12px">
+          <thead><tr><th>机器ID</th><th>采集员</th><th>会话</th><th>回合</th><th>最近活跃</th><th>状态</th></tr></thead>
+          <tbody id="machBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="stat-card amber">
+      <span class="stat-label">不同类型占比</span>
+      <div style="height:150px;position:relative;margin-top:6px"><canvas id="typePie"></canvas></div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-header-row">
+        <span class="stat-label">回合总数 (Episodes)</span>
+        <span class="stat-value" id="s-ep">—</span>
+      </div>
+      <div class="stat-sub">一次采集 = 一个回合</div>
+      <div style="height:175px;position:relative;margin-top:10px"><canvas id="machineBar"></canvas></div>
+    </div>
+  </div>
+
+  <!-- 按类型汇总（可下钻） -->
+  <div class="card">
+    <div class="card-title">按采集类型汇总 (点击展开每次会话明细)</div>
+    <div id="typeBox"><div class="empty">暂无数据</div></div>
+  </div>
+
+  <!-- 采集会话明细：搜索 + 标注 -->
+  <div class="card">
+    <div class="card-title" style="justify-content:space-between">
+      <span>采集会话明细 - 按时间范围 / 类型检索</span>
+      <button class="back-btn" id="backToIndex" style="display:none">← 返回文档列表</button>
+    </div>
+    <div class="search-bar">
+      <label>从</label>
+      <input type="datetime-local" id="q-start">
+      <label>到</label>
+      <input type="datetime-local" id="q-end">
+      <select id="q-type">
+        <option value="">全部类型</option>
+        <option value="move_box">搬箱子</option>
+        <option value="open_door">开关门</option>
+        <option value="pick_place_bottle">捡放瓶子</option>
+      </select>
+      <select id="q-label">
+        <option value="">全部标注</option>
+        <option value="pass">合格</option>
+        <option value="fail">不合格</option>
+        <option value="unlabeled">未标注</option>
+      </select>
+      <select id="q-device">
+        <option value="">全部机器</option>
+      </select>
+      <select id="q-collector">
+        <option value="">全部采集员</option>
+      </select>
+      <button class="btn" id="q-btn">搜索</button>
+    </div>
+    <div class="free-search">
+      <input id="q-free" type="text" autocomplete="off" placeholder="自由搜索：备注 / 时间 / 任务类型 / 机器 / 采集员 / 回合ID">
+    </div>
+    <div id="epResults"><div class="empty">请选择时间范围和任务类型后搜索</div></div>
+  </div>
+</div>
+
+<!-- 标注强制弹窗 -->
+<div id="labelModal">
+  <div class="lm-box">
+    <div class="lm-title" id="lmTitle">详细任务描述</div>
+    <div class="lm-sub" id="lmSub">请填写（必填）</div>
+    <textarea id="lmText" placeholder="任意填写…"></textarea>
+    <div class="lm-actions">
+      <button id="lmCancel" style="padding:8px 20px;border:1px solid var(--border);background:#fff;border-radius:8px;font-size:13px;cursor:pointer">取消</button>
+      <button id="lmSubmit" style="padding:8px 20px;border:0;background:var(--primary);color:#fff;border-radius:8px;font-size:13px;cursor:pointer" disabled>提交</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文本查看弹窗（长文本点击展开） -->
+<div id="textPopup">
+  <div class="tp-box">
+    <div class="tp-title">📝 详细内容</div>
+    <div class="tp-body" id="tpText"></div>
+    <div class="tp-close"><button class="btn" style="padding:6px 20px;font-size:12px" onclick="_hideTextPopup()">关闭</button></div>
+  </div>
+</div>
+
+<!-- 离线回放冲突：双值核对面板（P1） -->
+<div id="conflictModal">
+  <div class="cm-box">
+    <div class="cm-title">⚠ 标注冲突，待人工核对</div>
+    <div class="cm-sub">以下回合在你离线期间已被他人修改。请为每条选择保留「服务端（当前生效）」或「本地离线（你刚标的）」。</div>
+    <div id="cmList"></div>
+    <div class="cm-actions">
+      <button id="cmClose" class="btn" style="padding:7px 18px;font-size:12px">稍后处理</button>
+    </div>
+  </div>
+</div>
+
+<!-- 关键帧导出（Keyframes）：输入关键帧编号 → 服务端写入 SMB -->
+<div id="kfModal">
+  <div class="kf-box">
+    <div class="kf-title">⚑ 导出关键帧标注</div>
+    <div class="kf-sub">文档 <span id="kfDoc"></span> · 回合 <span id="kfEp"></span> · 共 <span id="kfTotal"></span> 帧（HDF5 真实录制帧数）</div>
+    <label for="kfInput">关键帧编号（1~<span id="kfMax"></span>，含该帧为「任务进行中」）：</label>
+    <div class="kf-hint" id="kfTime"></div>
+    <input id="kfInput" type="number" min="1" step="1" />
+    <div class="kf-err" id="kfErr"></div>
+    <div class="kf-actions">
+      <button id="kfCancel" class="kf-btn-cancel">取消</button>
+      <button id="kfOk" class="kf-btn-ok">确认导出</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════════════
+   文档ID 与 编辑锁（进入即抢锁，心跳保活，关闭释放）
+   8000 与 8090 差异：doc_id 由 index.html 通过 ?doc_id= 传入
+   ════════════════════════════════════════════════════════════════ */
+const _params = new URLSearchParams(location.search);
+const DOC_ID = _params.get('doc_id') || _params.get('doc') || '';
+const VIEW_MODE = _params.get('view') === 'readonly';   // P④：只读查看模式
+// 协作分配前端状态：COLLAB_MODE=持有段；COLLAB_FULL=段满员只读；MY_SLOT=当前段索引
+let COLLAB_MODE = false;
+let COLLAB_FULL = false;
+let MY_SLOT = null;
+document.getElementById('docBadge').textContent = DOC_ID || '未选文档';
+const API = {
+  stats: () => `/api/stats?doc=${encodeURIComponent(DOC_ID)}`,
+  episodes: (start,end,type) => `/api/episodes?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`+(type?`&type=${encodeURIComponent(type)}`:'')+`&doc=${encodeURIComponent(DOC_ID)}`,
+  joints: (cid,eid) => `/api/joints/${encodeURIComponent(cid)}/${encodeURIComponent(eid)}`,
+  video: (cid,eid,side) => `/api/video/${encodeURIComponent(cid)}/${encodeURIComponent(eid)}/${side}?doc=${encodeURIComponent(DOC_ID)}`,
+  meta: () => `/api/episode/meta`,
+  lock: () => `/api/documents/${encodeURIComponent(DOC_ID)}/lock`,
+  select: () => `/api/documents/${encodeURIComponent(DOC_ID)}/select`,
+  release: () => `/api/documents/${encodeURIComponent(DOC_ID)}/release`,
+  claim: () => `/api/documents/${encodeURIComponent(DOC_ID)}/claim`,
+  assignment: () => `/api/documents/${encodeURIComponent(DOC_ID)}/my-assignment`,
+  releaseSlot: () => `/api/documents/${encodeURIComponent(DOC_ID)}/release-slot`,
+  endAssignment: () => `/api/documents/${encodeURIComponent(DOC_ID)}/end-assignment`,
+  heartbeat: () => `/api/heartbeat`,
+};
+
+/* 折线图连续竖线光标：补偿数据降采样导致的高亮点只能停在整数 idx 的"跳跃感"，
+ * 让关节曲线与视频/进度条在子数据点精度上保持一致。 */
+if(typeof Chart !== 'undefined'){
+  Chart.register({
+    id:'cursorLine',
+    afterDatasetsDraw(chart){
+      if(!chart.options.plugins || !chart.options.plugins.cursorLine) return;
+      if(!viewerState || viewerState.currentX === undefined) return;
+      const xAxis = chart.scales.x;
+      if(!xAxis) return;
+      const x = xAxis.getPixelForValue(viewerState.currentX);
+      if(isNaN(x)) return;
+      const {top, bottom} = chart.chartArea || {};
+      if(top===undefined || bottom===undefined) return;
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+}
+
+/* 离线优先：待同步徽标刷新 + 页面加载时回放本地队列
+ * 在线保存时也闪示 1.5s「已缓存 N 条·回放中…」，便于不切离线也能确认队列生效（验证友好）。 */
+let _badgeFlashUntil = 0, _badgeFlashText = '';
+function flashBadge(text, ms){
+  _badgeFlashText = text;
+  _badgeFlashUntil = Date.now() + (ms || 1500);
+  const b = document.getElementById('offlineBadge');
+  if (b){ b.style.display = 'flex'; b.classList.add('syncing'); b.querySelector('#obText').textContent = text; }
+  setTimeout(() => { _badgeFlashUntil = 0; if (typeof QCQueue !== 'undefined') QCQueue.refresh(); }, ms || 1500);
+}
+if (typeof QCQueue !== 'undefined') {
+  QCQueue.onState = function (s) {
+    const badge = document.getElementById('offlineBadge');
+    if (!badge) return;
+    if (Date.now() < _badgeFlashUntil) {        // 在线回放闪示期：强制显示，pending 归零也不隐藏
+      badge.style.display = 'flex';
+      badge.classList.add('syncing');
+      badge.querySelector('#obText').textContent = _badgeFlashText;
+      return;
+    }
+    const pending = s.pending || 0;
+    if (pending > 0) {
+      badge.style.display = 'flex';
+      badge.classList.add('syncing');          // 待同步态（含正在回放）
+      badge.querySelector('#obText').textContent = `待同步(${pending})`;
+    } else {
+      badge.style.display = 'none';
+      badge.classList.remove('syncing');
+    }
+  };
+  // 进入页面即尝试回放上次遗留的离线标注（联网则立即同步）
+  QCQueue.drain();
+}
+
+/* 离线回放冲突：双值核对面板（P1） */
+let conflictModalOpen = false;
+function _cmEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function _cmResolveRow(rowEl, mode, c){
+  if (mode === 'server') {
+    QCQueue.dequeue(c.key);                         // 丢弃本地，服务端值保留
+  } else {
+    // 本地胜：用 server_version 作 CAS 基线重写队列项，再回放覆盖服务端
+    QCQueue.enqueue({
+      doc: c.doc, collection_id: c.collection_id, episode_id: c.episode_id,
+      label: c.local_label, note: c.local_note, version: c.server_version
+    }).then(()=> QCQueue.drain());
+  }
+  rowEl.remove();
+  const list = document.getElementById('cmList');
+  if (!list.children.length) _cmClose();
+  QCQueue.refresh();
+}
+function openConflictModal(list){
+  if (conflictModalOpen) return;                    // 已打开则不重复弹
+  conflictModalOpen = true;
+  const box = document.getElementById('cmList');
+  box.innerHTML = '';
+  list.forEach(c => {
+    const eid = c.episode_id || '(未知)';
+    const sl = c.server_label === 'pass' ? '合格' : (c.server_label === 'fail' ? '不合格' : '—');
+    const ll = c.local_label === 'pass' ? '合格' : (c.local_label === 'fail' ? '不合格' : '—');
+    const row = document.createElement('div');
+    row.className = 'cm-row';
+    row.innerHTML =
+      '<div class="cm-eid">回合 <b>'+_cmEsc(eid)+'</b> · 服务端版本 v'+(c.server_version!=null?c.server_version:'?')+'</div>'+
+      '<div class="cm-cols">'+
+        '<div class="cm-col cm-server"><div class="cm-col-h">🖥 服务端（当前生效）</div>判定：<b>'+sl+'</b><div class="cm-note">'+_cmEsc(c.server_note||'(空)')+'</div></div>'+
+        '<div class="cm-col cm-local"><div class="cm-col-h">💾 本地离线（待回放）</div>判定：<b>'+ll+'</b><div class="cm-note">'+_cmEsc(c.local_note||'(空)')+'</div></div>'+
+      '</div>'+
+      '<div class="cm-row-actions">'+
+        '<button class="cm-btn-server">采用服务端（丢弃本地）</button>'+
+        '<button class="cm-btn-local">采用本地（覆盖服务端）</button>'+
+      '</div>';
+    row.querySelector('.cm-btn-server').onclick = ()=> _cmResolveRow(row, 'server', c);
+    row.querySelector('.cm-btn-local').onclick = ()=> _cmResolveRow(row, 'local', c);
+    box.appendChild(row);
+  });
+  document.getElementById('conflictModal').style.display = 'flex';
+}
+function _cmClose(){
+  document.getElementById('conflictModal').style.display = 'none';
+  conflictModalOpen = false;
+  const s = document.getElementById('q-start'), e = document.getElementById('q-end');
+  if (s && e && s.value && e.value && typeof doSearch === 'function') doSearch();  // 刷新网格，使 UI 与服务器一致
+}
+if (typeof QCQueue !== 'undefined') {
+  QCQueue.onConflicts = openConflictModal;
+  document.getElementById('cmClose').onclick = _cmClose;
+  document.getElementById('conflictModal').addEventListener('click', e=>{ if (e.target.id === 'conflictModal') _cmClose(); });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   关键帧导出（Keyframes）：弹窗输入关键帧 → POST /api/frame/export
+   服务端写入 SMB_QUALITY_CHECK/Keyframes/<doc_id>/<episode_id>.json（覆盖模式，每 episode 恒一份；旧 robot_data_<ts>.json 会被清理）
+   JSON（C2 紧凑）：只记 total_frames/keyframe + 两段语义，不逐帧列。
+*/
+let _kfEp = null;
+let _kfTotal = 0;
+let _kfLiveTime = 0;
+function openKeyframeModal(ep){
+  if(!ep) return;
+  _kfEp = ep;
+  // 总帧数以元数据 ep.num_frames（HDF5 真实录制帧数 = joint timestamp_ns 长度）为准；
+  // 播放器 data.length / replayTotal 是 JOINT_DOWNSAMPLE 降采样后的显示点数，不可作真实帧数。
+  // 故 ep.num_frames 缺失时不再回退 replayTotal（否则与本注释自相矛盾）；此时 total=0，提交会被校验拦下。
+  const total = ep.num_frames || 0;
+  _kfTotal = total;
+  const dur = parseFloat(ep.duration_s) || 0;
+  // 抓取当前播放时刻（秒），反算最近原始帧并预填，让用户「看到哪就标哪」
+  const liveT = (viewerState.replay && typeof viewerState.replay.getTime === 'function') ? viewerState.replay.getTime() : 0;
+  let liveFrame = 1;
+  if(dur > 0 && total > 1){
+    liveFrame = Math.round(liveT / dur * (total - 1)) + 1;
+    if(liveFrame < 1) liveFrame = 1;
+    if(liveFrame > total) liveFrame = total;
+  }
+  _kfLiveTime = liveT;
+  const m = document.getElementById('kfModal');
+  document.getElementById('kfDoc').textContent = DOC_ID || '';
+  document.getElementById('kfEp').textContent = ep.episode_id || '';
+  document.getElementById('kfTotal').textContent = total;
+  document.getElementById('kfMax').textContent = total;
+  const tEl = document.getElementById('kfTime');
+  if(tEl) tEl.textContent = '当前播放时刻：' + liveT.toFixed(2) + 's（已按总帧数折算为第 ' + liveFrame + ' 帧，可手动修改）';
+  const inp = document.getElementById('kfInput');
+  inp.value = liveFrame;
+  inp.max = total || 1;
+  const err = document.getElementById('kfErr');
+  err.textContent = ''; err.style.color = '#ef4444';
+  m.style.display = 'flex';
+  setTimeout(()=>{ try{ inp.focus(); inp.select(); }catch(e){} }, 50);
+}
+function closeKeyframeModal(){
+  const m = document.getElementById('kfModal');
+  if(m) m.style.display = 'none';
+  _kfEp = null;
+  _kfTotal = 0;
+  _kfLiveTime = 0;
+}
+async function checkKeyframeExported(docId, episodeId){
+  if(!docId || !episodeId) return;
+  try{
+    const r = await fetch('/api/frame/exported?doc_id=' + encodeURIComponent(docId) + '&episode_id=' + encodeURIComponent(episodeId), {cache:'no-store'});
+    const d = await r.json().catch(()=>({}));
+    const badge = document.getElementById('kfBadge');
+    if(badge && d.ok && d.exported) badge.style.display = 'inline-block';
+  }catch(e){ console.warn('关键帧状态查询失败', e); }
+}
+async function submitKeyframe(){
+  const ep = _kfEp;
+  if(!ep) return;
+  const inp = document.getElementById('kfInput');
+  const err = document.getElementById('kfErr');
+  const total = ep.num_frames || _kfTotal || 0;
+  const v = parseInt(inp.value, 10);
+  if(!Number.isInteger(v) || v < 1 || v > total){
+    err.style.color = '#ef4444';
+    err.textContent = '关键帧须为 1~' + total + ' 之间的整数';
+    return;
+  }
+  // 由帧号反算对应时刻（秒）。契约（重要）：
+  //   keyframe      = joint 帧索引，空间 1..ep.num_frames（非相机帧数，相机帧数与 joint 帧数不同）；
+  //   keyframe_time = 经 (v-1)/(N-1)*dur 反算后 ≈ 用户实际看到的视频时刻（camera/视频时间）。
+  // 下游取相机帧请用 keyframe_time 按 HDF5 相机时间 seek，勿把 keyframe 当相机帧索引。
+  const dur = parseFloat(ep.duration_s) || 0;
+  const keyframe_time = (total > 1 && dur > 0) ? +(((v - 1) / (total - 1)) * dur).toFixed(3) : 0;
+  err.style.color = '#64748b';
+  err.textContent = '导出中…';
+  const payload = {
+    doc_id: DOC_ID,
+    episode_id: ep.episode_id,
+    total_frames: total,
+    keyframe: v,
+    keyframe_time: keyframe_time
+  };
+  try {
+    const r = await fetch('/api/frame/export', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json().catch(()=>({}));
+    if(r.ok && d.ok){
+      err.style.color = '#22c55e';
+      err.textContent = '已导出：' + (d.filename || '');
+      const badge = document.getElementById('kfBadge');
+      if(badge) badge.style.display = 'inline-block';
+      setTimeout(closeKeyframeModal, 1300);
+    } else {
+      err.style.color = '#ef4444';
+      err.textContent = '导出失败：' + (d.error || ('HTTP ' + r.status));
+    }
+  } catch(e){
+    err.style.color = '#ef4444';
+    err.textContent = '网络错误：' + (e && e.message ? e.message : e);
+  }
+}
+(function(){
+  const m = document.getElementById('kfModal');
+  if(!m) return;
+  const ok = document.getElementById('kfOk');
+  const cancel = document.getElementById('kfCancel');
+  const inp = document.getElementById('kfInput');
+  if(ok) ok.onclick = submitKeyframe;
+  if(cancel) cancel.onclick = closeKeyframeModal;
+  if(inp) inp.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); submitKeyframe(); } });
+  m.addEventListener('click', (e)=>{ if(e.target === m) closeKeyframeModal(); });
+})();
+
+async function ensureLock(){
+  if(!DOC_ID){ showError('未检测到文档ID，请从文档列表进入。'); return false; }
+  try{
+    const r = await fetch(API.lock(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({doc_id: DOC_ID})});
+    const d = await r.json();
+    if(!d.ok && d.status !== 'already_locked'){
+      showError('无法锁定文档：' + (d.error || d.status || '未知错误') + '（可能被他人占用）');
+      return false;
+    }
+    return true;
+  }catch(e){ showError('抢锁请求失败：'+e.message); return false; }
+}
+function showError(msg){
+  const box = document.getElementById('errBox');
+  box.innerHTML = `<div class="err-banner">⚠ ${msg}</div>`;
+}
+function clearError(){ document.getElementById('errBox').innerHTML = ''; }
+
+function showAssignBar(d){
+  let bar = document.getElementById('assignBar');
+  if(!bar){
+    bar = document.createElement('div');
+    bar.id = 'assignBar';
+    bar.className = 'assign-bar';
+    const main = document.querySelector('.main');
+    if(main) main.insertBefore(bar, main.firstChild);
+  }
+  const slots = d.slots || [];
+  const names = slots.map(s=>s.claimed_name).filter(Boolean);
+  const k = (d.k != null) ? d.k : slots.length;
+  let seg, right = '';
+  if (COLLAB_FULL) {
+    seg = '⚠ 协作段已满员，你仅可只读查看';
+    bar.style.background = '#7c2d12';
+  } else {
+    bar.style.background = '';
+    if (d.my_slot != null) {
+      seg = `第 ${d.my_slot+1}/${k} 段，本段 ${d.slot_total||0} 条（已标 ${d.slot_done||0}）`;
+      right = `<button class="btn" id="releaseSlotBtn" style="padding:3px 12px;font-size:12px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;cursor:pointer">释放段</button>`;
+    } else {
+      seg = '未认领段（可在文档列表点击领取）';
+    }
+  }
+  // 仅发起者/管理员可见「结束协作」按钮
+  if (d.is_initiator || d.is_admin) {
+    right += `<button class="btn" id="endCollabBtn" style="padding:3px 12px;font-size:12px;background:rgba(220,38,38,.85);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;cursor:pointer;margin-left:8px">结束协作</button>`;
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML =
+    `<span>🤝 协作质检中：${seg}</span>` +
+    `<span class="assign-meta">本文档共 ${d.total!=null?d.total:'?'} 回合 · 已质检 ${d.qc_done!=null?d.qc_done:'?'} · 可分配 ${d.assignable!=null?d.assignable:'?'}</span>` +
+    `<span class="assign-people">参与：${names.join('、')||'—'}</span>` +
+    right;
+  const rb = document.getElementById('releaseSlotBtn');
+  if (rb) rb.onclick = doReleaseSlot;
+  const eb = document.getElementById('endCollabBtn');
+  if (eb) eb.onclick = endCollab;
+}
+
+/* 发起者/管理员显式结束协作：清除分配任务，所有人回到独占标注模式 */
+async function endCollab(){
+  if (!confirm('确定结束本次协作质检？所有协作段将释放，文档回到独占标注模式（已标注的回合不会丢失）。')) return;
+  try {
+    const r = await fetch(API.endAssignment(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+    const d = await r.json().catch(()=>({}));
+    if (!d.ok) { alert('结束失败：' + (d.message || d.error || '未知错误')); return; }
+  } catch(e) { alert('结束请求失败：' + e.message); return; }
+  location.href = '/dashboard.html?doc_id=' + encodeURIComponent(DOC_ID);
+}
+
+/* 协作段满员：进入只读查看，提示「已满员」 */
+function enterFullReadonly(asg, msg){
+  COLLAB_FULL = true;
+  showAssignBar(Object.assign({}, asg, {my_slot: null}));
+  showError(msg || '该任务段已领满，当前仅可只读查看');
+}
+
+/* 手动释放自己持有的协作段，随后进入只读视图（重新评估分配状态） */
+async function doReleaseSlot(){
+  try{
+    await fetch(API.releaseSlot(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})}).catch(()=>{});
+  }catch(e){}
+  location.href = '/dashboard.html?doc_id=' + encodeURIComponent(DOC_ID) + '&view=readonly';
+}
+
+/* ════════════════════════════════════════════════════════════════
+   工具函数
+   ════════════════════════════════════════════════════════════════ */
+function fmtTime(iso){ return iso ? iso.replace('T',' ') : '—'; }
+function fmtDur(s){
+  if(s==null) return '—';
+  if(s<60) return s.toFixed(0)+'s';
+  return Math.floor(s/60)+'m'+Math.round(s%60)+'s';
+}
+function qBadge(q){
+  const cls = q==='顺畅'?'q-smooth':q==='勉强'?'q-marginal':(q==='不可用'||(q||'').startsWith('异常'))?'q-bad':'q-unknown';
+  return `<span class="badge ${cls}">${q||'—'}</span>`;
+}
+function htmlAttr(s){ return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function toDatetimeLocal(d){ return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+function cssId(s){ return String(s).replace(/[^a-zA-Z0-9_-]/g,'_'); }
+function hashStr(s){ let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))>>>0; return h; }
+
+/* 长文本单元格：超长截断 + 点击弹窗查看全文 */
+const _MAX_CELL_TEXT = 40;
+function _longTextCell(txt, cls){
+  const esc = htmlAttr(txt);
+  if(txt.length <= _MAX_CELL_TEXT) return `<span class="desc-txt ${cls}">${esc}</span>`;
+  const short = esc.slice(0, _MAX_CELL_TEXT);
+  return `<span class="desc-txt desc-trunc ${cls}" data-full="${htmlAttr(txt)}" onclick="_showFullText(this)" title="点击查看全文">${short}…</span>`;
+}
+function _showFullText(el){
+  const m = document.getElementById('textPopup');
+  if(!m) return;
+  // data-full 经 htmlAttr 转义后存入属性，getAttribute 取回原始文本，textContent 设置不执行 HTML
+  document.getElementById('tpText').textContent = el.getAttribute('data-full') || '';
+  m.style.display = 'flex';
+}
+function _hideTextPopup(){ document.getElementById('textPopup').style.display = 'none'; }
+
+const openState = {};
+function bindToggles(containerId){
+  const box = document.getElementById(containerId);
+  box.addEventListener('click', function(e){
+    const card = e.target.closest('[data-toggle]');
+    if(!card) return;
+    if(!e.target.closest('.type-head')) return;
+    const key = card.getAttribute('data-toggle');
+    openState[key] = !openState[key];
+    card.classList.toggle('open', openState[key]);
+  });
+}
+bindToggles('typeBox');
+
+function copyText(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){ return navigator.clipboard.writeText(text); }
+  return new Promise((resolve, reject)=>{
+    try{ const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select(); const ok=document.execCommand('copy'); document.body.removeChild(ta);
+      ok?resolve():reject(new Error('copy failed')); }catch(err){ reject(err); }
+  });
+}
+document.getElementById('typeBox').addEventListener('click', function(e){
+  const btn = e.target.closest('.copy-btn');
+  if(!btn) return;
+  const t = btn.getAttribute('data-time');
+  copyText(t).then(()=>{ btn.classList.add('copied'); btn.textContent='✓ 已复制';
+    setTimeout(()=>{ if(document.body.contains(btn)){ btn.classList.remove('copied'); btn.textContent='复制'; } }, 1200);
+  }).catch(()=>{ btn.textContent='复制失败'; setTimeout(()=>{ if(document.body.contains(btn)) btn.textContent='复制'; }, 1200); });
+});
+
+/* ════════════════════════════════════════════════════════════════
+   关节曲线：8000 的 HDF5 joint_data 为 72 列通用数据(j0..j71)。
+   按用户要求"按 8090 形式、25 个折线图按顺序放"：固定渲染前
+   JOINT_COUNT 路（默认 25），每张独立折线图，不自动跳过恒定列。
+   日后若有 72→语义 映射表，替换 JOINT_SEMANTIC 即可。
+   ════════════════════════════════════════════════════════════════ */
+const GROUP_COLORS = ['#2563eb','#16a34a','#d97706','#7c3aed','#0891b2','#db2777','#0d9488','#ca8a04'];
+const JOINT_COUNT = 25; // 按 8090 形式：固定渲染前 25 路关节（J0..J24）
+// 25 列语义（与 build_episodes.py / episode1 格式一致）：底盘/手指/臂/头/膝/臀
+const JOINT_NAMES = [
+  '底盘线速度','底盘角速度',
+  '左拇指','左食指','左中指','左无名指','左小指',
+  '右无名指','右食指','右中指','右拇指','右小指',
+  '左臂J1(肩偏航)','左臂J2(肩俯仰)','左臂J3(肘俯仰)','左臂J4(腕俯仰)','左臂J5(腕偏航)',
+  '右臂J1(肩偏航)','右臂J2(肩俯仰)','右臂J3(肘俯仰)','右臂J4(腕俯仰)','右臂J5(腕偏航)',
+  '头颈','膝','臀'
+];
+function jointLabel(key){
+  const i = parseInt(key.replace(/[^0-9]/g,''),10);
+  if(!isNaN(i) && JOINT_NAMES[i]) return JOINT_NAMES[i];
+  return 'J' + (isNaN(i) ? key : i);
+}
+// 按顺序取前 JOINT_COUNT 路关节列，返回 [{key, color}]
+function listJointColumns(data){
+  if(!data || !data.length) return [];
+  const keys = Object.keys(data[0]).filter(k => k !== 't');
+  // 2026-09-17 大D：右拇指/右无名指 只对换折线图（数据源），名字/卡位/颜色不动。
+  // ⚠️ 必须按关节号换源：keys 是字典序（j10 排在 j2 前），数组下标≠关节号，禁用下标换源。
+  const JOINT_SWAP = {7:10, 10:7};
+  return keys.slice(0, JOINT_COUNT).map((k, idx)=>{
+    const n = parseInt(k.replace(/[^0-9]/g,''),10);
+    const src = (JOINT_SWAP[n] !== undefined) ? JOINT_SWAP[n] : n;
+    const srcKey = keys.find(x => parseInt(x.replace(/[^0-9]/g,''),10) === src) || k;
+    return {key:srcKey, name: jointLabel(k), color: GROUP_COLORS[idx % GROUP_COLORS.length]};
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   关节数据接入层（API + 缓存）
+   ════════════════════════════════════════════════════════════════ */
+const _jointsCache = {};
+async function getEpisodeJoints(collectionId, episodeId){
+  const cacheKey = collectionId + '::' + episodeId;
+  if(_jointsCache[cacheKey]) return _jointsCache[cacheKey];
+  try{
+    const r = await fetch(API.joints(collectionId, episodeId), {cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if(d.joints && d.joints.length){ _jointsCache[cacheKey]=d.joints; return d.joints; }
+  }catch(e){ console.warn('关节数据加载失败', e); }
+  return null;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   视频回放控制器（播放/暂停/进度条/视频联动）
+   ════════════════════════════════════════════════════════════════ */
+function setupReplay(row, epKey){
+  const vidKey = epKey || '';
+  const playBtn = row.querySelector('.rp-play');
+  const rotateBtn = row.querySelector('.rp-rotate');
+  const frameEl = row.querySelector('.rp-frame');
+  const timeEl  = row.querySelector('.rp-time');
+  const progress= row.querySelector('.rp-progress');
+  const timeCur = row.querySelector('.rp-time-cur');
+  const timeDur = row.querySelector('.rp-time-dur');
+  let data = [];
+  let idx = 0;
+  let playing = false;
+  let timer = null;
+  let rafId = null;
+  let videos = [];
+  let useVideo = false;
+  let videoEnded = false;   // 标记视频是否已播到末尾
+
+  function findIdxByTime(t){
+    if(!data.length) return 0;
+    let lo=0, hi=data.length-1;
+    while(lo<hi){ const mid=(lo+hi+1)>>1; if(data[mid].t<=t) lo=mid; else hi=mid-1; }
+    return lo;
+  }
+  function draw(){
+    const curT = (data[idx] ? (+data[idx].t||0) : 0);
+    // 帧号与进度条共用同一时间基准：有视频时直接取视频 currentTime（连续值），
+    // 避免帧号用 data[idx].t（floor 取整）而进度条用 ct，导致二者在 timeupdate 下错位。
+    const liveT = (useVideo && videos.length && videos[0] && videos[0].duration>0) ? (videos[0].currentTime || curT) : curT;
+    let frameNo = 0;
+    let currentX = idx;
+    const meta = (viewerState && viewerState.epMeta) ? viewerState.epMeta : null;
+    // 帧计数器分母：有视频时视频是 camera 空间，用 camera_num_frames（与视频帧数一致）；
+    // 无视频时退回关节空间 num_frames。避免把关节帧数当视频帧数显示（joint≠camera 时错位）。
+    const camN = meta ? (+meta.camera_num_frames || 0) : 0;
+    const hasVid = (useVideo && videos.length && videos[0] && videos[0].duration > 0);
+    const nf = (camN > 0 && hasVid) ? camN : (meta ? (+meta.num_frames || 0) : 0);
+    if(data.length && nf > 0){
+      const dur = meta ? (+meta.duration_s || 0) : 0;
+      // 视频作主时钟：有视频时按视频实际时长等比映射，与 meta.duration_s 解耦。
+      // 兼容存量旧视频（老 fps 逻辑生成的 mp4，video.duration ≠ meta.duration_s 时不再跳帧）。
+      const vd = (useVideo && videos.length && videos[0] && videos[0].duration>0) ? videos[0].duration : 0;
+      const base = vd > 0 ? vd : dur;
+      if(base > 0){
+        frameNo = Math.round(liveT / base * (nf - 1)) + 1;
+        // 连续光标位置（子数据点精度）：按同一时间基准映射到 data 索引空间
+        if(vd > 0 && data.length>1){
+          currentX = liveT / base * (data.length - 1);
+        }
+      }
+      else { frameNo = Math.round((data.length > 1 ? idx / (data.length - 1) : 0) * (nf - 1)) + 1; }
+      if(frameNo < 1) frameNo = 1;
+      if(frameNo > nf) frameNo = nf;
+    }
+    if(viewerState) viewerState.currentX = currentX;
+    frameEl.textContent = '帧 ' + frameNo + '/' + (nf || data.length);
+    // 时间读数跟随主时钟（视频作主时钟）：有视频时显示视频真实时间，与进度条/帧号共用同一映射；
+    // 无视频时退回关节时间戳。修复「视频 26.9s 而读数停在 19.9s（joint 时长）」的错位。
+    const vdNow = (useVideo && videos.length && videos[0] && videos[0].duration>0) ? videos[0].duration : 0;
+    const lastT = (data.length ? ((data[data.length-1] && data[data.length-1].t) || 0) : 0);
+    timeEl.textContent = liveT.toFixed(2) + 's';
+    if(timeCur) timeCur.textContent = liveT.toFixed(2) + 's';
+    if(timeDur) timeDur.textContent = (vdNow > 0 ? vdNow : lastT).toFixed(2) + 's';
+    progress.max = String(Math.max(0, data.length-1));
+    // 进度条位置：与关节曲线/帧号共用同一映射（视频作主时钟，currentX 即 data 索引），
+    // 避免视频 duration 与 HDF5 duration 不一致导致进度条和曲线/帧号错位。
+    const span = Math.max(1, data.length-1);
+    let pos = Math.round(currentX);
+    if(pos > span) pos = span;
+    if(pos < 0) pos = 0;
+    progress.value = String(pos);
+    highlightCurveFrame(idx);
+  }
+  function step(){
+    idx++;
+    if(idx >= data.length){ idx = data.length-1; stop(); videoEnded=true; return; }
+    draw();
+  }
+  // 视频播放时用 requestAnimationFrame 持续驱动 draw()，使进度条/帧号随视频 60fps 平滑同步
+  // （timeupdate 仅 ~4Hz，单独依靠它会导致进度条相对视频明显卡顿/不同步）
+  function tick(){
+    if(!playing || !useVideo || !videos.length){ rafId = null; return; }
+    onVideoTime();
+    rafId = requestAnimationFrame(tick);
+  }
+  function play(){
+    if(!data.length) return;
+    // 如果已经在末尾（或视频已播完），自动回到开头重播
+    if(idx >= data.length-1 || (useVideo && videos.length && videoEnded)){ idx=0; videoEnded=false; }
+    playing = true; playBtn.textContent='⏸ 暂停'; playBtn.classList.add('playing');
+    if(useVideo && videos.length){
+      videos.forEach(v=>{
+        // 起播 seek 与进度条拖动同一套映射：data 索引 → 视频时长等比（视频作主时钟）
+        const vd0 = v.duration>0 ? v.duration : 0;
+        v.currentTime = vd0>0 ? (data.length>1 ? idx/(data.length-1) : 0)*vd0 : (data[idx]?(+data[idx].t||0):0);
+        v.play().catch(()=>{});
+      });
+      if(rafId===null) rafId = requestAnimationFrame(tick);
+    } else { timer = setInterval(step, 120); }
+  }
+  function stop(){
+    playing = false; playBtn.textContent='▶ 播放'; playBtn.classList.remove('playing');
+    if(timer){ clearInterval(timer); timer=null; }
+    if(rafId){ cancelAnimationFrame(rafId); rafId=null; }
+    if(useVideo && videos.length) videos.forEach(v=>v.pause());
+  }
+  function onVideoTime(){
+    if(!playing || !data.length || !videos.length) return;
+    const ct=videos[0].currentTime;
+    // 检测视频是否已播到末尾（currentTime >= duration 或接近末尾）
+    if(videos[0].duration>0 && ct>=videos[0].duration-0.05){
+      idx=data.length-1; videoEnded=true; draw(); stop(); return;
+    }
+    // 视频作主时钟：按视频时长等比映射到 data 索引（不再用关节时间戳 findIdxByTime，
+    // 避免存量旧视频 video.duration ≠ 关节时长时 idx 直接跳到最后几帧）。
+    if(videos[0].duration>0){
+      idx=Math.round(ct / videos[0].duration * (data.length-1));
+    } else {
+      idx=findIdxByTime(ct);
+    }
+    // 防止 idx 超出范围（视频时长可能比数据时长略长）
+    if(idx>=data.length){ idx=data.length-1; }
+    if(idx<0){ idx=0; }
+    draw();
+  }
+  // 视频 ended 事件：强制同步到最后一帧
+  function onVideoEnded(){
+    if(data.length){ idx=data.length-1; videoEnded=true; draw(); }
+    stop();
+  }
+  // 视频 error 事件：显示失败占位并降级（提为具名函数，destroy 时才能正确移除监听）
+  function onVideoError(e){
+    const v = e.currentTarget;
+    console.warn('视频加载失败:', url, v.error);
+    box.innerHTML = '<div class="rp-novideo">视频加载失败<br><span>'+(v.error?String(v.error.message):'无法解码')+'</span></div>';
+    useVideo = false; videos = [];
+  }
+  playBtn.addEventListener('click', ()=>{ if(playing) stop(); else play(); });
+  if(rotateBtn){
+    rotateBtn.addEventListener('click', ()=>{
+      const v = row.querySelector('.rp-video-merged');
+      if(!v) return;
+      const on = v.classList.toggle('rotated-180');
+      try{ if(vidKey) localStorage.setItem('vid_rot_'+vidKey, on ? '1' : '0'); }catch(e){}
+      rotateBtn.classList.toggle('active', on);
+    });
+  }
+  progress.addEventListener('input', ()=>{
+    videoEnded=false;  // 用户手动拖动进度条，清除"已结束"标记
+    idx = +progress.value;
+    if(useVideo && videos.length && videos[0] && videos[0].duration>0){
+      // 滑块位置即 data 索引；按视频时长等比 seek（视频作主时钟，与 onVideoTime/draw 同一套映射），
+      // 使进度条/曲线/帧号三者严格同步（不因 video.duration 与 HDF5 duration 差异而错位/跳帧）。
+      let t = (data.length > 1 ? idx / (data.length - 1) : 0) * videos[0].duration;
+      if(t > videos[0].duration) t = videos[0].duration;
+      if(t < 0) t = 0;
+      videos.forEach(v=>v.currentTime = t);
+    } else if(useVideo && videos.length){
+      videos.forEach(v=>v.currentTime = data[idx] ? (+data[idx].t||0) : 0);
+    }
+    draw();
+  });
+
+  function attachMergedVideo(url){
+    const box = row.querySelector('.rp-videos');
+    if(!box) return;
+    if(!url){
+      box.innerHTML = '<div class="rp-novideo">本回合无摄像头录像<br><span>仅展示下方单关节折线图</span></div>';
+      return;
+    }
+    // 先 fetch 探测视频状态：202=后台编码中（按需触发 build_episodes）/ 404=无录像 / 200-206=可播
+    loadMergedVideo(box, url, 0);
+  }
+
+  // 先 fetch 探测视频状态再决定如何展示（视频由 build_episodes.py 预处理落盘，未预处理时服务端按需后台编码）：
+  //   202 = 后台编码中（/api/video 入队 video_encode_tasks，worker 异步编码）→ 轮询等待
+  //   404 = 无录像（no_recording）→ 提示「本回合无摄像头录像」
+  //   其他非 2xx = 暂不可用
+  //   200/206 = 可播 → 构建 video 元素并绑定监听
+  async function loadMergedVideo(box, url, attempt){
+    box.innerHTML = '<div class="rp-novideo">加载视频中…</div>';
+    let resp;
+    try {
+      resp = await fetch(url, { method:'GET', headers:{'Range':'bytes=0-0'} });
+    } catch(e){
+      box.innerHTML = '<div class="rp-novideo">视频加载失败<br><span>'+String(e)+'</span></div>';
+      return;
+    }
+    if(resp.status === 202){
+      box.innerHTML = '<div class="rp-novideo">视频正在后台生成中…<br><span>约数十秒后自动重试（'+(attempt+1)+'）</span></div>';
+      useVideo = false; videos = [];
+      if(attempt < 40) setTimeout(()=>loadMergedVideo(box, url, attempt+1), 4000);
+      return;
+    }
+    if(resp.status === 404){
+      box.innerHTML = '<div class="rp-novideo">本回合无摄像头录像<br><span>仅展示下方单关节折线图</span></div>';
+      useVideo = false; videos = [];
+      return;
+    }
+    if(!resp.ok){
+      box.innerHTML = '<div class="rp-novideo">视频暂不可用<br><span>状态码 '+resp.status+'</span></div>';
+      useVideo = false; videos = [];
+      return;
+    }
+    box.innerHTML = `
+      <div class="rp-cam">
+        <div class="rp-cam-label">双相机合成</div>
+        <video class="rp-video-merged" src="${url}" playsinline muted preload="metadata" style="object-fit:contain"></video>
+      </div>
+      <div class="jv-rec-dot"><div class="jv-dot"></div><span class="jv-label">REC</span></div>`;
+    const _v0 = box.querySelector('.rp-video-merged');
+    try{
+      if(vidKey && localStorage.getItem('vid_rot_'+vidKey) === '1'){
+        _v0.classList.add('rotated-180');
+        if(rotateBtn) rotateBtn.classList.add('active');
+      }
+    }catch(e){}
+    videos = [_v0];
+    videos.forEach(v=>{
+      v.addEventListener('timeupdate', onVideoTime);
+      v.addEventListener('ended', onVideoEnded);
+      v.addEventListener('error', onVideoError);
+    });
+    useVideo = true;
+    videoEnded = false;
+  }
+
+  return {
+    setData(d){ data = d||[]; idx = 0; videoEnded=false; draw(); },
+    getTotal(){ return data.length; },
+    getFrame(){ return idx; },
+    getTime(){ return data[idx] ? (+data[idx].t||0) : 0; },
+    attachMergedVideo,
+    destroy(){ stop(); videos.forEach(v=>{ v.removeEventListener('timeupdate', onVideoTime); v.removeEventListener('ended', onVideoEnded); v.removeEventListener('error', onVideoError); }); }
+  };
+}
+
+/* ════════════════════════════════════════════════════════════════
+   回合查看器：回放区 + 关节折线网格
+   ════════════════════════════════════════════════════════════════ */
+let curEps = [];
+let allEps = [];
+let curPage = 0;
+let freeQuery = '';
+let labelFilter = '';
+let deviceFilter = '';
+let collectorFilter = '';
+let viewerState = {charts:[], replay:null, key:null, currentX:0};
+
+async function renderViewer(ep){
+  if(!ep) return;
+  const key = ep.collection_id + '::' + ep.episode_id;
+  try { if(viewerState.charts) viewerState.charts.forEach(c=>{try{c.destroy();}catch(e){}}); } catch(e){}
+  try { if(viewerState.replay) viewerState.replay.destroy(); } catch(e){}
+  viewerState = {charts:[], replay:null, key, epMeta:{num_frames: ep.num_frames, duration_s: ep.duration_s, camera_num_frames: ep.camera_num_frames, camera_duration_s: ep.camera_duration_s}};
+  const viewer = document.getElementById('epViewer');
+  if(!viewer) return;
+  const total = curEps.length;
+  const idx = Math.max(0, curEps.indexOf(ep));
+  const page = idx + 1;
+  // 相机空间（camera_*）与 joint 空间分列显示：避免同一画面出现两个时长却无解释而"打架"。
+  // camera_* 来自 scan_document_dirs 读取 camera/timestamp_ns；存量旧索引无此字段时降级只显关节行。
+  const camN = ep.camera_num_frames || 0;
+  const camD = ep.camera_duration_s || 0;
+  const camLine = (camN > 0 && camD > 0) ? `视频 ${camN} 帧 @ ${camD}s（相机真实跨度·视频按此刻度生成）` : '';
+  viewer.innerHTML = `
+    <div class="jc-panel">
+      <div class="jc-head">回合 ${ep.episode_id} · 历史回放(双相机合成视频) + 关节折线图
+        <span class="type-meta">（${ep.device_id} · ${ep.collection_type_zh||ep.collection_type}）</span></div>
+      <div class="jc-sub">关节 ${ep.num_frames} 帧 @ ${ep.duration_s}s · ${ep.hz} Hz · ${qBadge(ep.status)}</div>
+      ${camLine ? `<div class="jc-sub">${camLine}</div>` : ''}
+      <div class="jc-body">
+        <div class="jc-replay">
+          <div class="rp-head">
+            <button class="rp-play">▶ 播放</button>
+            <button class="rp-rotate" title="视频旋转180°（按集记忆）">↻ 旋转</button>
+            <span class="rp-frame">帧 0/0</span>
+            <span class="rp-time">0.0s</span>
+            <span class="rp-kf-badge" id="kfBadge">已打关键帧</span>
+            <button class="rp-keyframe" title="导出关键帧标注（写入服务器 Keyframes 目录）">⚑ 关键帧</button>
+          </div>
+          <div class="vid-col-left">
+            <button class="vid-btn vid-pass" data-act="pass">合格</button>
+            <button class="vid-btn vid-fail" data-act="fail">不合格</button>
+          </div>
+          <div class="rp-videos">
+            <div class="rp-novideo">加载视频中…</div>
+          </div>
+          <div class="vid-col-right">
+            <button class="vid-btn vid-prev" data-act="prev">‹ 上一页</button>
+            <button class="vid-btn vid-next" data-act="next">下一页 ›</button>
+          </div>
+          <div class="rp-progress-wrap">
+            <span class="rp-time-cur">0.00s</span>
+            <input type="range" class="rp-progress" min="0" max="${(ep.num_frames||1)-1}" value="0" step="1">
+            <span class="rp-time-dur">${ep.duration_s ? ep.duration_s.toFixed(2) + 's' : '0.00s'}</span>
+          </div>
+        </div>
+        <div class="jc-curves">
+          <div class="jv-sec-title">关节折线图（25路，7×4布局）</div>
+          <div class="jv-grid" id="jcGrid"><div class="empty">加载关节数据中…</div></div>
+        </div>
+      </div>
+    </div>`;
+  viewerState.replay = setupReplay(viewer, key);
+  const vp = viewer.querySelector('.vid-pass');
+  const vf = viewer.querySelector('.vid-fail');
+  const vpr = viewer.querySelector('.vid-prev');
+  const vn = viewer.querySelector('.vid-next');
+  if(vp) vp.onclick = ()=>openLabelModal('pass', ep);
+  if(vf) vf.onclick = ()=>openLabelModal('fail', ep);
+  if(VIEW_MODE || COLLAB_FULL){ if(vp) vp.style.display='none'; if(vf) vf.style.display='none'; }  // 只读/满员：隐藏标注按钮
+  if(vpr) vpr.onclick = ()=>goPage(curPage-1);
+  if(vn) vn.onclick = ()=>goPage(curPage+1);
+  const kfBtn = viewer.querySelector('.rp-keyframe');
+  if(kfBtn) kfBtn.onclick = ()=>openKeyframeModal(ep);
+  checkKeyframeExported(DOC_ID, ep.episode_id);   // 若已导出过关键帧，则显示「已打关键帧」徽章
+  const grid = viewer.querySelector('#jcGrid');
+  const data = await getEpisodeJoints(ep.collection_id, ep.episode_id);
+  if(viewerState.key !== key) return;
+  if(!data || !data.length){
+    grid.innerHTML = '<div class="empty">该回合关节数据缺失（接口未返回关节时间线）</div>';
+    return;
+  }
+  viewerState.data = data;
+  viewerState.replay.setData(data);
+  // 合成视频走 /api/video/{collection_id}/{episode_id}/merged（doc 走 ?doc= 参数，不依赖 session）
+  viewerState.replay.attachMergedVideo(API.video(ep.collection_id, ep.episode_id, 'merged'));
+  grid.innerHTML = '';
+  const charts = [];
+  const cols = listJointColumns(data);
+  if(!cols.length){
+    grid.innerHTML = '<div class="empty">该回合无关节列可绘</div>';
+  }
+  cols.forEach(({key:k, color, name}, i)=>{
+    try{
+      const cell=document.createElement('div'); cell.className='jv-cell';
+      const valSpanId = 'jcv-'+cssId(key)+'-'+cssId(k);
+      cell.innerHTML=`<div class="ctop">
+        <span class="jname" title="${htmlAttr(name)}">${name}</span>
+        <span class="vals" id="${valSpanId}">—</span>
+      </div><div class="cchart"><canvas></canvas></div>`;
+      grid.appendChild(cell);
+      const ctx=cell.querySelector('canvas').getContext('2d');
+      // 计算该路关节的取值区间，上下各留 15% 余量（底盘/指数量级差异大，避免曲线贴边看不清）
+      const _vals = data.map(p => (p[k]===undefined ? null : +p[k])).filter(v => v !== null && !isNaN(v));
+      let _yMin, _yMax;
+      if(_vals.length){
+        const _lo = Math.min.apply(null, _vals), _hi = Math.max.apply(null, _vals);
+        const _pad = Math.max((_hi - _lo) * 0.15, Math.abs(_hi) * 0.05, 1e-6);
+        _yMin = _lo - _pad; _yMax = _hi + _pad;
+      }
+      const yScale = {ticks:{maxTicksLimit:3,font:{size:8},color:'#9aa'},grid:{color:'rgba(0,0,0,0.04)'}};
+      if(_yMin !== undefined){ yScale.suggestedMin = _yMin; yScale.suggestedMax = _yMax; }
+      const chart=new Chart(ctx,{
+        type:'line',
+        data:{datasets:[{label:name, data:data.map((p,i)=>({x:i, y:(p[k]===undefined?null:+p[k])})), borderColor:color, borderWidth:1.5, pointRadius:data.map(()=>0), pointHoverRadius:0, tension:0.35, fill:false}]},
+        options:{responsive:true,maintainAspectRatio:false,animation:false,
+          scales:{x:{type:'linear',ticks:{maxTicksLimit:5,font:{size:8},color:'#9aa',callback:v=>Number(v).toFixed(0)},grid:{color:'rgba(0,0,0,0.04)'}}, y:yScale},
+          plugins:{legend:{display:false}, cursorLine:true}}
+      });
+      charts.push({chart, key:k, name});
+      const last=data[data.length-1];
+      const el=document.getElementById('jcv-'+cssId(key)+'-'+cssId(k));
+      if(el){ const v=last[k]; el.textContent = name+' '+(v===undefined?'—':(+v).toFixed(2)); }
+    }catch(e){ console.warn('单关节图表创建失败', k, e); }
+  });
+  if(viewerState.key !== key){ charts.forEach(c=>c.chart.destroy()); return; }
+  viewerState.charts = charts;
+}
+
+function highlightCurveFrame(idx){
+  if(!viewerState.charts || !viewerState.data) return;
+  const data = viewerState.data;
+  const pt = data[idx];
+  viewerState.charts.forEach(({chart, key, name})=>{
+    chart.data.datasets.forEach(ds=>{
+      const radii = ds.data.map(()=>0);
+      if(idx >= 0 && idx < radii.length) radii[idx] = 4;
+      ds.pointRadius = radii;
+    });
+    chart.update('none');
+    const el=document.getElementById('jcv-'+cssId(viewerState.key)+'-'+cssId(key));
+    if(el && pt){ const v=pt[key]; el.textContent = name+' '+(v===undefined?'—':(+v).toFixed(2)); }
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   标注保存 + 强制弹窗
+   ════════════════════════════════════════════════════════════════ */
+let lmCtx = null;
+// 离线优先：先写本地 IndexedDB 队列，再尝试同步；网络不可达时本地缓存、联网后自动回放。
+// 回调 cb 沿用旧契约 {ok, version, server_version, error}（新增 offline:true 标记本地已存未回放）。
+function saveEpisodeMeta(cid, eid, payload, cb){
+  const body = Object.assign({collection_id: cid, episode_id: eid, doc: DOC_ID}, payload);
+  const item = {
+    doc: DOC_ID, collection_id: cid, episode_id: eid,
+    label: payload.label, note: payload.note, version: payload.version || 0
+  };
+  // IndexedDB 不可用时直接回退原实时路径（不破坏旧行为）
+  if (typeof QCQueue === 'undefined') {
+    fetch(API.meta(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+      .then(r=>r.json()).then(d=>{ if(!d.ok) console.warn('标注保存失败', d); if(cb) cb(d); })
+      .catch(err=>{ console.warn('标注保存失败', err); if(cb) cb(null); });
+    return;
+  }
+  QCQueue.enqueue(item).then(()=>{
+    if (!navigator.onLine) {
+      QCQueue.refresh();   // 离线：立即显示「待同步(N)」（在线分支由 flashBadge 接管，此处的刷新调用冗余已移除）
+      // 离线：本地已落库，乐观更新 UI（联网后由 heartbeat/online 事件回放）
+      if (cb) cb({ok:true, version:(payload.version||0)+1, offline:true});
+      return;
+    }
+    flashBadge('已缓存 1 条·回放中…', 1500);   // 在线也闪一下，便于确认队列生效（不切离线也能看到）
+    QCQueue.drain(true).then(res=>{
+      if (res.error) {                       // 同步失败但本地已存 → 视作离线排队
+        if (cb) cb({ok:true, version:(payload.version||0)+1, offline:true});
+        return;
+      }
+      if (res.synced[eid] != null) {
+        if (cb) cb({ok:true, version: res.synced[eid], server_version: res.synced[eid]});
+      } else if (res.conflicts[eid]) {       // 服务端版本已变 → 强制人工核对
+        const c = res.conflicts[eid];
+        if (cb) cb({ok:false, error:'conflict', server_version: c.server_version});
+      } else {                               // 兜底：未上镜（理论不发生）
+        if (cb) cb({ok:true, version:(payload.version||0)+1, offline:true});
+      }
+    }).catch(()=>{ if (cb) cb({ok:true, version:(payload.version||0)+1, offline:true}); });
+  }).catch((err)=>{
+    console.warn('IndexedDB 写入失败，回退实时路径', err);
+    fetch(API.meta(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+      .then(r=>r.json()).then(d=>{ if(!d.ok) console.warn('标注保存失败', d); if(cb) cb(d); })
+      .catch(err=>{ console.warn('标注保存失败', err); if(cb) cb(null); });
+  });
+}
+function openLabelModal(label, ep){
+  if (VIEW_MODE) return;   // P④：只读模式彻底屏蔽标注弹窗
+  if (COLLAB_FULL) { alert('已满员，当前仅可只读查看'); return; }  // 协作段满员：屏蔽标注弹窗
+  lmCtx = {label, ep};
+  const title = document.getElementById('lmTitle');
+  const sub = document.getElementById('lmSub');
+  const ta = document.getElementById('lmText');
+  if(label==='pass'){ title.textContent='详细任务描述'; sub.textContent='本回合判定为「合格」，请填写详细任务描述（必填）'; }
+  else { title.textContent='问题描述'; sub.textContent='本回合判定为「不合格」，请填写问题描述（必填）'; }
+  ta.value = (ep.label===label) ? (ep.note||'') : '';
+  document.getElementById('lmSubmit').disabled = ta.value.trim()==='';
+  document.getElementById('labelModal').style.display = 'flex';
+  setTimeout(()=>ta.focus(), 50);
+}
+document.getElementById('lmText').addEventListener('input', function(){
+  document.getElementById('lmSubmit').disabled = this.value.trim()==='';
+});
+document.getElementById('lmCancel').onclick = function(){
+  document.getElementById('labelModal').style.display = 'none'; lmCtx = null;
+};
+document.getElementById('lmSubmit').onclick = function(){
+  if(!lmCtx) return;
+  const ta = document.getElementById('lmText');
+  const desc = ta.value.trim();
+  if(!desc){ alert('请填写后再提交'); return; }
+  const {label, ep} = lmCtx;
+  document.getElementById('labelModal').style.display = 'none';
+  document.getElementById('lmSubmit').disabled = true;
+  lmCtx = null;
+  saveEpisodeMeta(ep.collection_id, ep.episode_id, {label, note: desc, version: ep.version||0}, function(d){
+    if (d && d.ok) {
+      // 仅在服务端确认保存成功后才更新本地状态
+      ep.label = label; ep.note = desc;
+      ep.version = (d.version != null) ? d.version : (ep.version||0)+1;
+      renderEpisodes();
+      if (_params.get('assign') === '1') doSearch(); // 协作模式：自己段标完后重新拉取（自动切到剩余池）
+    } else {
+      // 保存失败（409 冲突 / 403 只读 / 503 队列满等）：不应用乐观更新，
+      // 否则本地 version 领先服务端后重试将永久 409。409 时同步服务端版本。
+      console.warn('标注保存失败，本次修改未保存', d);
+      if (d && d.server_version != null) ep.version = d.server_version;
+      const _err = (d && d.error) || '未知错误';
+      if (_err === 'conflict') {
+        // 冲突不弹 alert：冲突项仍在队列，≤15s 后由心跳 drain 弹双值面板统一收口
+      } else if (_err === 'assignment_full') {
+        alert('已满员，当前仅可只读查看');
+      } else {
+        alert('标注保存失败：' + _err + '，请重试');
+      }
+    }
+    document.getElementById('lmSubmit').disabled = false;
+  });
+};
+
+/* ════════════════════════════════════════════════════════════════
+   饼图（带百分比文字）
+   ════════════════════════════════════════════════════════════════ */
+let typePieChart = null;
+const pieTextPlugin = {
+  id: 'pieText',
+  afterDatasetsDraw(chart){
+    const {ctx, data} = chart;
+    const meta = chart.getDatasetMeta(0);
+    if(!meta || !meta.data || !meta.data.length) return;
+    const arr = data.datasets[0].data;
+    const total = arr.reduce((a,b)=>a+(+b||0),0);
+    if(!total) return;
+    ctx.save(); ctx.textAlign='center'; ctx.textBaseline='middle';
+    meta.data.forEach((arc, i)=>{
+      const v = +arr[i] || 0; const pct = v/total;
+      if(pct < 0.05) return;
+      const ang = (arc.startAngle + arc.endAngle)/2;
+      const r = (arc.outerRadius + arc.innerRadius)/2;
+      const x = arc.x + Math.cos(ang)*r; const y = arc.y + Math.sin(ang)*r;
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui';
+      ctx.fillText((pct*100).toFixed(0)+'%', x, y);
+    });
+    ctx.restore();
+  }
+};
+function renderTypePie(byType){
+  const canvas = document.getElementById('typePie');
+  if(!canvas) return;
+  const keys = Object.keys(byType||{});
+  if(keys.length===0){
+    if(typePieChart){ typePieChart.destroy(); typePieChart=null; }
+    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+    canvas.width = Math.max(1, Math.floor(r.width*dpr)); canvas.height = Math.max(1, Math.floor(r.height*dpr));
+    const ctx = canvas.getContext('2d'); ctx.scale(dpr,dpr);
+    ctx.clearRect(0,0,r.width,r.height); ctx.fillStyle='#9aa'; ctx.textAlign='center'; ctx.font='12px system-ui';
+    ctx.fillText('暂无数据', r.width/2, r.height/2);
+    return;
+  }
+  const labels = keys.map(k=> k + ' (' + byType[k].total_episodes + ')');
+  const data = keys.map(k=> byType[k].total_episodes);
+  const colors = keys.map((k,i)=> TYPE_COLORS[k] || ['#2563eb','#16a34a','#d97706','#7c3aed'][i%4]);
+  if(typePieChart){
+    typePieChart.data.labels = labels; typePieChart.data.datasets[0].data = data;
+    typePieChart.data.datasets[0].backgroundColor = colors; typePieChart.update();
+  }else{
+    typePieChart = new Chart(canvas.getContext('2d'),{
+      type:'pie',
+      data:{labels, datasets:[{data, backgroundColor:colors, borderWidth:1}]},
+      options:{responsive:true, maintainAspectRatio:false, animation:false,
+        plugins:{legend:{position:'right', labels:{boxWidth:12, font:{size:11}, color:'#4b5563'}}}},
+      plugins:[pieTextPlugin]
+    });
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   柱状图：每台机器采集回合数（按任务类型堆叠）
+   适配 8000：数据源 from d.by_type + d.machines（8090 用 d.collections）
+   ════════════════════════════════════════════════════════════════ */
+let machineBarChart = null;
+const TYPE_COLORS = {'搬箱子':'#2563eb','开关门':'#16a34a','捡放瓶子':'#d97706'};
+function renderMachineBar(d){
+  const canvas = document.getElementById('machineBar');
+  if(!canvas) return;
+  const machIds = (d.machines||[]).map(m=>m.device_id);
+  const typeKeys = Object.keys(d.by_type||{});
+  if(machIds.length===0){
+    if(machineBarChart){ machineBarChart.destroy(); machineBarChart=null; }
+    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+    canvas.width = Math.max(1, Math.floor(r.width*dpr)); canvas.height = Math.max(1, Math.floor(r.height*dpr));
+    const ctx = canvas.getContext('2d'); ctx.scale(dpr,dpr);
+    ctx.clearRect(0,0,r.width,r.height); ctx.fillStyle='#9aa'; ctx.textAlign='center'; ctx.font='12px system-ui';
+    ctx.fillText('暂无数据', r.width/2, r.height/2);
+    return;
+  }
+  const datasets = typeKeys.map((k,i)=>({
+    label: k,
+    data: machIds.map(mid=>{
+      const t = d.by_type[k];
+      return (t.sessions||[]).filter(s=>s.device_id===mid).reduce((sum,s)=>sum+(s.n_episodes||0),0);
+    }),
+    backgroundColor: TYPE_COLORS[k] || ['#2563eb','#16a34a','#d97706','#7c3aed','#0891b2'][i],
+    borderRadius: 4,
+  }));
+  if(machineBarChart){
+    machineBarChart.data.labels = machIds; machineBarChart.data.datasets = datasets; machineBarChart.update();
+  }else{
+    machineBarChart = new Chart(canvas.getContext('2d'),{
+      type:'bar',
+      data:{labels: machIds, datasets},
+      options:{
+        responsive:true, maintainAspectRatio:false, animation:false,
+        scales:{ x:{stacked:true, ticks:{font:{size:10}, color:'#4b5563'}, grid:{display:false}},
+                 y:{stacked:true, beginAtZero:true, ticks:{font:{size:10}, precision:0, color:'#4b5563'}, title:{display:true, text:'回合', font:{size:10}}} },
+        plugins:{legend:{position:'bottom', labels:{boxWidth:10, font:{size:10}, color:'#4b5563'}}}
+      }
+    });
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   监控台主刷新（适配 8000 的 by_type + machines）
+   ════════════════════════════════════════════════════════════════ */
+async function refresh(){
+  try{
+    const r = await fetch(API.stats(),{cache:'no-store'});
+    const d = await r.json();
+    if(d.error){ document.getElementById('liveText').textContent='数据错误'; return; }
+    document.getElementById('liveText').textContent = '实时连接中';
+
+    document.getElementById('s-mach').textContent = d.totals.machines;
+    document.getElementById('s-ep').textContent    = d.totals.episodes;
+
+    const mb = document.getElementById('machBody');
+    const machEmpty = document.getElementById('machEmpty');
+    const machTable = document.getElementById('machCardTable');
+    if((d.machines||[]).length===0){
+      mb.innerHTML=''; machEmpty.style.display='block'; machTable.style.display='none';
+    }else{
+      machEmpty.style.display='none'; machTable.style.display='table';
+      mb.innerHTML = d.machines.map(m=>`
+        <tr class="${m.active?'active-row':''}">
+          <td><strong>${m.device_id}</strong></td>
+          <td>${m.collectors.join('、')||'—'}</td>
+          <td>${m.n_collections}</td>
+          <td>${m.n_episodes}</td>
+          <td>${fmtTime(m.last_active)}</td>
+          <td><span class="badge ${m.active?'b-collecting':'b-finished'}">${m.active?'采集中':'空闲'}</span></td>
+        </tr>`).join('');
+    }
+
+    renderTypePie(d.by_type);
+    renderMachineBar(d);
+
+    const typeBox = document.getElementById('typeBox');
+    const keys = Object.keys(d.by_type||{});
+    if(keys.length===0){ typeBox.innerHTML='<div class="empty">暂无数据</div>'; }
+    else{
+      typeBox.innerHTML = keys.map(k=>{
+        const tk = 'type:'+k; const t=d.by_type[k];
+        const rows = t.sessions.map(s=>`
+          <tr>
+            <td>${s.device_id}</td>
+            <td>${s.collector}</td>
+            <td class="time-cell"><span>${fmtTime(s.start_time)}</span><button class="copy-btn" type="button" data-time="${htmlAttr(fmtTime(s.start_time))}" title="复制该时间用于检索">复制</button></td>
+            <td>${s.total_frames.toLocaleString()}</td>
+            <td><span class="hz-badge">${s.avg_hz} Hz</span></td>
+            <td>${fmtDur(s.wall_seconds)}</td>
+            <td>${s.n_episodes}</td>
+            <td>${s.quality_status==='已判定'?'<span class="badge q-smooth">已判定</span>':(s.quality_status==='待判定'?'<span class="badge q-marginal">待判定</span>':'<span class="badge q-unknown">'+(s.quality_status||'—')+'</span>')}</td>
+          </tr>`).join('');
+        return `<div class="type-card ${openState[tk]?'open':''}" data-toggle="${tk}">
+          <div class="type-head">
+            <div class="type-name">${k}
+              <span class="type-meta">（${t.n_collections}次会话）</span>
+              <span class="chev">▶</span>
+            </div>
+            <div class="type-right">
+              <div class="big">共 ${t.total_episodes} 条数据</div>
+              <div class="sub">${t.total_frames.toLocaleString()} 帧 · 平均 ${t.avg_hz} Hz</div>
+            </div>
+          </div>
+          <div class="drill">
+            <table>
+              <thead><tr><th>机器</th><th>采集者</th><th>采集时间</th><th>帧数</th>
+                <th>平均Hz</th><th>时长</th><th>回合</th><th>状态</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        </div>`;
+      }).join('');
+    }
+  }catch(e){
+    document.getElementById('liveText').textContent = '连接断开 (服务未运行?)';
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   搜索 / 筛选 / 分页
+   ════════════════════════════════════════════════════════════════ */
+function initSearchDefaults(){
+  const now = new Date();
+  // 默认范围：当年1月1日 ~ 今天23:59（覆盖全年历史数据）
+  const start = new Date(now.getFullYear(), 0, 1, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
+  document.getElementById('q-start').value = toDatetimeLocal(start);
+  document.getElementById('q-end').value = toDatetimeLocal(end);
+}
+function filterEps(q){
+  q = (q||'').trim().toLowerCase();
+  return allEps.filter(e=>{
+    if(labelFilter==='pass' && e.label!=='pass') return false;
+    if(labelFilter==='fail' && e.label!=='fail') return false;
+    if(labelFilter==='unlabeled' && e.label!=='') return false;
+    if(deviceFilter && (e.device_id||'') !== deviceFilter) return false;
+    if(collectorFilter && (e.collector||'') !== collectorFilter) return false;
+    if(!q) return true;
+    const hay = [e.note||'', fmtTime(e.start_time), e.start_time||'', e.collection_type_zh||'', e.collection_type||'',
+                 e.device_id||'', e.collector||'', e.episode_id||''].join(' \t ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+}
+function populateFilterDropdowns(){
+  const devSel = document.getElementById('q-device');
+  const colSel = document.getElementById('q-collector');
+  if(!devSel || !colSel) return;
+  const devs = [...new Set(allEps.map(e=>e.device_id||'').filter(Boolean))].sort();
+  const cols = [...new Set(allEps.map(e=>e.collector||'').filter(Boolean))].sort();
+  devSel.innerHTML = '<option value="">全部机器</option>' +
+    devs.map(d=>`<option value="${htmlAttr(d)}"${d===deviceFilter?' selected':''}>${htmlAttr(d)}</option>`).join('');
+  colSel.innerHTML = '<option value="">全部采集员</option>' +
+    cols.map(c=>`<option value="${htmlAttr(c)}"${c===collectorFilter?' selected':''}>${htmlAttr(c)}</option>`).join('');
+}
+function pageStrip(cur, total){
+  if(total<=1) return '';
+  const set = new Set([1, total]);
+  for(let i=Math.max(1,cur); i<=Math.min(total,cur+2); i++) set.add(i);
+  for(let i=Math.min(total,cur); i>=Math.max(1,cur-2); i--) set.add(i);
+  const arr = [...set].sort((a,b)=>a-b);
+  let html=''; let prev=0;
+  arr.forEach(n=>{ if(prev && n-prev>1) html += '<span class="pg-ellipsis">…</span>';
+    html += `<button class="jbtn pg-num ${n-1===cur?'cur':''}" data-pg="${n-1}">${n}</button>`; prev=n; });
+  return html;
+}
+function goPage(p){
+  if(!curEps.length) return;
+  p = Math.max(0, Math.min(curEps.length-1, p|0));
+  if(p===curPage) return;
+  curPage = p; renderEpisodes();
+}
+function renderEpisodes(){
+  try { if(viewerState.charts) viewerState.charts.forEach(c=>{try{c.destroy();}catch(e){}}); } catch(e){}
+  try { if(viewerState.replay) viewerState.replay.destroy(); } catch(e){}
+  viewerState = {charts:[], replay:null, key:null};
+  curEps = filterEps(freeQuery);
+  const box = document.getElementById('epResults');
+  if(curEps.length===0){
+    box.innerHTML = freeQuery ? `<div class="empty">没有匹配「${htmlAttr(freeQuery)}」的回合</div>`
+                              : '<div class="empty">请选择时间范围和任务类型后搜索</div>';
+    const v = document.getElementById('epViewer'); if(v) v.innerHTML='';
+    return;
+  }
+  curPage = Math.max(0, Math.min(curEps.length-1, curPage|0));
+  const e = curEps[curPage];
+  const total = curEps.length;
+  const page = curPage + 1;
+  const resultCell = (()=>{
+    if(e.label==='pass') return `<span class="badge q-smooth">合格</span>`;
+    if(e.label==='fail') return `<span class="badge q-bad">不合格</span>`;
+    return `<span class="badge q-unknown">未标注</span>`;
+  })();
+  // 详细任务描述（合格时填写的内容）
+  const descPassCell = (()=>{
+    if(e.label!=='pass') return '<span style="color:var(--muted)">—</span>';
+    const txt = (e.note||'').trim();
+    if(!txt) return '<span style="color:var(--muted)">—</span>';
+    return _longTextCell(txt, 'pass-desc');
+  })();
+  // 问题描述（不合格时填写的内容）
+  const descFailCell = (()=>{
+    if(e.label!=='fail') return '<span style="color:var(--muted)">—</span>';
+    const txt = (e.note||'').trim();
+    if(!txt) return '<span style="color:var(--muted)">—</span>';
+    return _longTextCell(txt, 'fail-issue');
+  })();
+  const row = `<tr class="cur-row">
+      <td>${fmtTime(e.start_time)}</td>
+      <td>${resultCell}</td>
+      <td>${descPassCell}</td>
+      <td>${descFailCell}</td>
+      <td>${e.collection_type_zh||e.collection_type||'—'}</td>
+      <td>${e.device_id}</td>
+      <td>${e.episode_id}</td>
+      <td>${qBadge(e.status)}</td>
+    </tr>`;
+  box.innerHTML = '<div style="overflow-x:auto"><table><thead><tr>'+
+    '<th>时间</th><th>标注结果</th><th>详细任务描述</th><th>问题描述</th><th>任务类型</th><th>机器</th><th>回合ID</th><th>状态</th>'+
+    '</tr></thead><tbody>'+row+'</tbody></table></div>'+
+    '<div id="epViewer"></div>'+
+    '<div class="ep-pager">'+
+      '<button class="jbtn" id="epPrev" '+((curPage<=0)?'disabled':'')+'>‹ 上一页</button>'+
+      '<span class="pg-ind">第 <b>'+page+'</b> / <b>'+total+'</b> 页（共 '+total+' 条回合，每页 1 回合）</span>'+
+      '<button class="jbtn" id="epNext" '+((curPage>=total-1)?'disabled':'')+'>下一页 ›</button>'+
+      '<span class="pg-jump">跳至 <input id="epJump" type="number" min="1" max="'+total+'" value="'+page+'"> 页</span>'+
+      '<span class="pg-strip">'+pageStrip(curPage,total)+'</span>'+
+    '</div>';
+  const prevBtn = box.querySelector('#epPrev');
+  const nextBtn = box.querySelector('#epNext');
+  const jump = box.querySelector('#epJump');
+  if(prevBtn && curPage>0) prevBtn.onclick = ()=>goPage(curPage-1);
+  if(nextBtn && curPage<total-1) nextBtn.onclick = ()=>goPage(curPage+1);
+  if(jump) jump.addEventListener('change', ()=>{ goPage((parseInt(jump.value,10)||1)-1); });
+  box.querySelectorAll('.pg-num').forEach(b=>{ b.onclick = ()=>goPage(parseInt(b.getAttribute('data-pg'),10)); });
+  renderViewer(e);
+}
+async function doSearch(){
+  const start = document.getElementById('q-start').value;
+  const end = document.getElementById('q-end').value;
+  const type = document.getElementById('q-type').value;
+  if(!start || !end){ alert('请选择时间范围'); return; }
+  const box = document.getElementById('epResults');
+  box.innerHTML = '<div class="empty">搜索中…</div>';
+  try{
+    const r = await fetch(API.episodes(start, end, type),{cache:'no-store'});
+    const d = await r.json();
+    if(d.error){ box.innerHTML='<div class="empty">搜索出错: '+d.error+'</div>'; return; }
+    if(!d.episodes || d.episodes.length===0){ box.innerHTML='<div class="empty">该时间段没有匹配的数据</div>'; allEps=[]; curEps=[]; return; }
+    allEps = d.episodes.slice().sort((a,b)=> (b.start_time||'').localeCompare(a.start_time||''));
+    deviceFilter = ''; collectorFilter = '';
+    populateFilterDropdowns();
+    curPage = 0;
+    renderEpisodes();
+  }catch(e){
+    box.innerHTML='<div class="empty">搜索失败, 请检查服务是否运行</div>';
+  }
+}
+document.getElementById('q-btn').addEventListener('click', doSearch);
+document.getElementById('q-free').addEventListener('input', function(e){ freeQuery = e.target.value; curPage = 0; renderEpisodes(); });
+document.getElementById('q-label').addEventListener('change', function(e){ labelFilter = e.target.value; curPage = 0; renderEpisodes(); });
+document.getElementById('q-device').addEventListener('change', function(e){ deviceFilter = e.target.value; curPage = 0; renderEpisodes(); });
+document.getElementById('q-collector').addEventListener('change', function(e){ collectorFilter = e.target.value; curPage = 0; renderEpisodes(); });
+document.getElementById('backToIndex').addEventListener('click', ()=>{ location.href = '/'; });
+
+/* ════════════════════════════════════════════════════════════════
+   启动
+   ════════════════════════════════════════════════════════════════ */
+/* ════════════════════════════════════════════════════════════════
+   P⑤ 实时协同：SSE 事件流（锁状态 / 标注变更 / 新 episode 到达）
+   保留 15s 轮询作兜底；SSE 仅做秒级增量刷新。
+   ════════════════════════════════════════════════════════════════ */
+function showReadOnlyBanner(){
+  const b = document.getElementById('roBanner');
+  if (b) b.style.display = 'block';
+}
+let _es = null;
+function connectRealtime(){
+  if (_es) return;
+  try {
+    _es = new EventSource('/api/events?doc=' + encodeURIComponent(DOC_ID));
+    function refreshAnnotationBadge(){
+      const e = curEps[curPage];
+      if(!e) return;
+      const row = document.querySelector('#epResults tr.cur-row');
+      if(!row) return;
+      const cell = row.querySelectorAll('td')[1];
+      if(!cell) return;
+      cell.innerHTML = e.label==='pass'
+        ? '<span class="badge q-smooth">合格</span>'
+        : e.label==='fail'
+          ? '<span class="badge q-bad">不合格</span>'
+          : '<span class="badge q-unknown">未标注</span>';
+    }
+    _es.addEventListener('annotation_changed', refreshAnnotationBadge);
+    _es.addEventListener('episodes_changed', refreshAnnotationBadge);
+    _es.addEventListener('lock_changed', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        const lock = (data.locks || {})[DOC_ID];
+        const note = document.getElementById('lockNote');
+        if (lock && !VIEW_MODE) {
+          note.style.display = 'flex';
+          const span = note.querySelector('span');
+          if(span) span.textContent = '⚠ 该文档现由「' + (lock.locked_by || '他人') + '」编辑中';
+        } else if (note) {
+          note.style.display = 'none';
+        }
+      } catch (_) {}
+    });
+    _es.onerror = () => {};   // 断开则依赖 15s 轮询兜底
+  } catch (_) {}
+}
+
+/* ════════════════════════════════════════════════════════════════
+   退出编辑 / 退出只读查看
+   ════════════════════════════════════════════════════════════════ */
+document.getElementById('exitEdit').addEventListener('click', async ()=>{
+  try {
+    if (COLLAB_MODE && MY_SLOT != null) {
+      // 协作模式：退出即释放自己持有的段（让他人可认领）
+      await fetch(API.releaseSlot(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})}).catch(()=>{});
+    } else if (!COLLAB_FULL) {
+      // 独占模式：释放编辑锁
+      await fetch(API.release(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})}).catch(()=>{});
+    }
+  } catch(e){}
+  location.href = '/';
+});
+document.getElementById('exitReadonly').addEventListener('click', ()=>{
+  location.href = '/';
+});
+
+/* ════════════════════════════════════════════════════════════════
+   运维监控面板（服务状态 + 导出队列 + SMB + 文档锁）
+   每 15s 刷新（与监控台轮询同频），仅可视化，不发送外部告警。
+   ════════════════════════════════════════════════════════════════ */
+function _badge(ok, okText, badText){
+  return ok
+    ? `<span style="color:var(--green)">${okText}</span>`
+    : `<span style="color:var(--red)">${badText}</span>`;
+}
+function fmtUptime(s){
+  s = Math.floor(s || 0);
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
+  return `${h}h${m}m${sec}s`;
+}
+async function loadOps(){
+  try{
+    const [h, es, dr] = await Promise.all([
+      fetch('/api/health').then(r=>r.json()),
+      fetch('/api/admin/export-status').then(r=>r.json()),
+      fetch('/api/documents').then(r=>r.json()),
+    ]);
+    document.getElementById('ops-uptime').textContent = fmtUptime(h.uptime_sec);
+    document.getElementById('ops-version').textContent = h.version || 'dev';
+    document.getElementById('ops-sessions').textContent = h.active_sessions;
+    document.getElementById('ops-health').innerHTML =
+      _badge(h.db_ok, 'DB✓', 'DB✗') + ' / ' + _badge(h.smb_origin_exists, 'SMB源✓', 'SMB源✗');
+
+    const eq = es.queue_depth || 0;
+    const eqEl = document.getElementById('ops-eqdepth');
+    eqEl.textContent = eq + ' / ' + (es.max_queue ?? '∞');
+    eqEl.style.color = eq > 150 ? 'var(--red)' : (eq > 50 ? 'var(--yellow)' : 'var(--green)');
+
+    // 用全局（跨 worker）统计：es.success/fail 只反映本进程，4 worker 下会少看 3/4
+    const _bs = es.by_status || {};
+    document.getElementById('ops-exports').textContent = (_bs.done || 0) + ' / ' + (_bs.failed || 0);
+    document.getElementById('ops-smbqc').innerHTML = _badge(es.smb_qc_exists, '可写✓', '不可达✗');
+
+    const le = document.getElementById('ops-lasterr');
+    if (es.last_error){
+      le.innerHTML = '最近导出失败：' + es.last_error + '（' + (es.last_error_time || '') + '）';
+      le.style.color = 'var(--red)';
+    } else {
+      le.textContent = '最近导出失败：无';
+      le.style.color = 'var(--muted)';
+    }
+
+    const docs = dr.documents || [];
+    const rows = docs.map(d=>{
+      const who = d.locked_by || d.lock || '';
+      const locked = !!who;
+      const color = locked ? 'var(--yellow)' : 'var(--green)';
+      const txt = locked ? ('🔒 ' + who) : '✓ 空闲';
+      return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--border)"><span>${d.doc_id}</span><span style="color:${color}">${txt}</span></div>`;
+    }).join('');
+    document.getElementById('ops-lock-table').innerHTML = rows || '<div class="empty">无文档</div>';
+  }catch(_){ /* 静默，依赖下次轮询 */ }
+}
+function connectOps(){
+  loadOps();
+  setInterval(loadOps, 15000);
+}
+
+async function init(){
+  if(!DOC_ID){ showError('未检测到文档ID，请从文档列表进入。'); return; }
+  // 横幅状态清理：进入时先重置，避免从其它模式切来时残留旧横幅（只读蓝 + 编辑橙 同时出现）
+  const _ro = document.getElementById('roBanner'), _ln = document.getElementById('lockNote');
+  if (_ro) _ro.style.display = 'none';
+  if (_ln) _ln.style.display = 'none';
+  if(VIEW_MODE){
+    // P④ 只读模式：选中文档但不抢锁，屏蔽标注、关闭释放
+    const r = await fetch(API.select(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({doc_id: DOC_ID})});
+    const d = await r.json().catch(()=>({}));
+    if(!d.ok){ showError('只读进入失败：' + (d.error || '未知错误')); return; }
+    showReadOnlyBanner();
+    clearError();
+  } else {
+    const isAssign = _params.get('assign') === '1';
+    if (isAssign) {
+      // 协作分配模式：跳过独占锁，按 my-assignment 的 is_mine 决定进入本段 / 认领 / 满员只读
+      try {
+        const r = await fetch(API.assignment());
+        const asg = await r.json();
+        if (asg && asg.ok && asg.has_assignment) {
+          const mine = (asg.slots || []).find(s => s.is_mine);
+          if (mine) {
+            // 已持有段：直接进入本段（不重复认领，避免 already_claimed）
+            COLLAB_MODE = true; MY_SLOT = mine.index;
+            showAssignBar(asg);
+            clearError();
+          } else {
+            // 未持段：尝试认领首个空闲；满员则只读
+            const cr = await fetch(API.claim(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+            const cd = await cr.json().catch(()=>({}));
+            if (cd.ok) {
+              COLLAB_MODE = true; MY_SLOT = cd.my_slot;
+              const a2 = await (await fetch(API.assignment())).json().catch(()=>asg);
+              showAssignBar((a2 && a2.ok) ? a2 : asg);
+              clearError();
+            } else if (cd.error === 'full') {
+              enterFullReadonly(asg, cd.message || '该任务段已领满，当前仅可只读查看');
+            } else {
+              const ok = await ensureLock();
+              if(!ok) return;
+              clearError();
+            }
+          }
+        } else {
+          const ok = await ensureLock();
+          if(!ok) return;
+          clearError();
+        }
+      } catch(e) {
+        const ok = await ensureLock();
+        if(!ok) return;
+        clearError();
+      }
+    } else {
+      const ok = await ensureLock();
+      if(!ok) return;
+      clearError();
+    }
+  }
+  // 心跳保活（30s，只读会话也续在线名额）+ 轮询监控台（15s 兜底）
+  setInterval(()=>{ fetch(API.heartbeat(), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({doc_id: DOC_ID})}).catch(()=>{}); }, 30000);
+  setInterval(refresh, 15000);
+  if(!VIEW_MODE){
+    window.addEventListener('beforeunload', ()=>{
+      try{ navigator.sendBeacon(API.release(), new Blob([JSON.stringify({})], {type:'application/json'})); }catch(e){}
+    });
+  }
+  initSearchDefaults();
+  connectRealtime();   // P⑤：SSE 实时协同
+  connectOps();        // 运维监控面板
+  refresh();
+  doSearch(); // 首次进入自动加载 episodes 列表（无需手动点"搜索"）
+}
+init();
+</script>
+</body>
+</html>

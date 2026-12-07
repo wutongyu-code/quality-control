@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>robot_qc 标注平台 · 文档选择</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1e293b, #0f172a); color: #e2e8f0;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
+  .card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
+    padding: 24px 28px; margin-bottom: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  }
+  label { font-size: 13px; color: #cbd5e1; display: block; margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%; padding: 11px 13px; border-radius: 9px; border: 1px solid #475569;
+    background: #0f172a; color: #e2e8f0; font-size: 15px; outline: none;
+  }
+  input[type=text]:focus { border-color: #38bdf8; }
+  input[type=password] {
+    width: 100%; padding: 11px 13px; border-radius: 9px; border: 1px solid #475569;
+    background: #0f172a; color: #e2e8f0; font-size: 15px; outline: none;
+  }
+  input[type=password]:focus { border-color: #38bdf8; }
+  .btn-primary { padding: 9px 20px; background: #38bdf8; color: #06283d; font-weight: 600; cursor: pointer; border: none; border-radius: 9px; font-size: 14px; }
+  .btn-primary:hover { background: #7dd3fc; }
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center; z-index: 999;
+  }
+  .modal-box {
+    background: #1e293b; border: 1px solid #334155; border-radius: 16px;
+    padding: 28px 32px; width: 360px; max-width: 90vw; box-shadow: 0 25px 60px rgba(0,0,0,.5);
+  }
+  .modal-box h3 { margin: 0 0 16px; font-size: 17px; color: #f1f5f9; }
+  button {
+    padding: 9px 16px; border: none; border-radius: 9px;
+    background: #38bdf8; color: #06283d; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #7dd3fc; }
+  button:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+  button.secondary { background: transparent; color: #94a3b8; border: 1px solid #475569; }
+  button.secondary:hover { background: #334155; color: #e2e8f0; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .who { font-size: 13px; color: #94a3b8; margin-bottom: 14px; }
+  .who b { color: #e2e8f0; }
+  .hint { color: #94a3b8; font-size: 13px; margin-top: 8px; }
+  .docs { margin-top: 4px; }
+  .doc {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border: 1px solid #334155; border-radius: 10px;
+    margin-bottom: 10px; background: #0f172a;
+  }
+  .doc .name { font-size: 15px; font-weight: 600; color: #e2e8f0; }
+  .doc .meta { font-size: 13px; color: #94a3b8; margin-top: 3px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; margin-left: 8px; }
+  .b-zero { background: #334155; color: #cbd5e1; }
+  .b-has { background: #064e3b; color: #6ee7b7; }
+  .b-lock { background: #7c2d12; color: #fdba74; }
+  .b-me { background: #1e3a5f; color: #7dd3fc; }
+  .actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .err { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .hidden { display: none; }
+  #live { font-size: 12px; color: #64748b; margin-bottom: 10px; }
+  #live .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#475569; margin-right:5px; vertical-align:middle; }
+  #live.on .dot { background:#34d399; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>robot_qc 标注平台</h1>
+  <div class="sub">多人并发标注 · 输入名字即可进入（名字仅作身份标识）</div>
+
+  <!-- 登录视图 -->
+  <div class="card" id="loginCard">
+    <label for="userName">你的名字</label>
+    <input type="text" id="userName" placeholder="如：张三 / 大D" autocomplete="off">
+    <div class="row" style="margin-top:14px">
+      <button id="loginBtn">进入</button>
+    </div>
+    <div class="hint">输入名字即可登录。部分账号可能需要额外验证。</div>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <!-- 密码弹窗（管理员账号触发） -->
+  <div class="modal-overlay" id="pwdModal" style="display:none">
+    <div class="modal-box">
+      <h3 id="pwdModalTitle">输入密码</h3>
+      <input type="password" id="modalPwdInput" placeholder="请输入密码" autocomplete="off">
+      <div class="err" id="pwdModalErr"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="pwdModalOk" class="btn-primary">确认</button>
+        <button id="pwdModalCancel" class="btn-secondary">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 协作分配弹窗 -->
+  <div class="modal-overlay" id="assignModal" style="display:none">
+    <div class="modal-box">
+      <h3>协作分配</h3>
+      <div id="assignModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 文档列表视图 -->
+  <div class="card hidden" id="docCard">
+    <div class="who">当前用户：<b id="currentUser"></b>
+      <button class="secondary" id="logoutBtn" style="margin-left:10px">退出登录</button>
+      <button class="secondary" id="refreshBtn" style="margin-left:6px">刷新列表</button>
+      <button class="secondary" id="casesBtn" style="margin-left:6px">典型案例</button>
+      <button class="secondary" id="cleanupBtn" style="margin-left:6px">清理不合格 HDF5</button>
+    </div>
+    <div id="live"><span class="dot"></span><span id="liveText">实时连接：连接中…</span></div>
+    <div class="hint">点「发起协作」弹出分配框：可把该文档前 N 条按顺序分给最多 6 人同时质检，剩余条数任何人可自由补标；「进入标注」优先加入已有协作任务，无协作任务则抢独占锁；「只读查看」不抢锁也能看 episodes / 关节 / 视频，但不能提交标注。</div>
+    <div class="docs" id="docList"></div>
+    <div class="err" id="docErr"></div>
+    <div class="hint" id="cleanupHint">「清理不合格 HDF5」：进入管理员页面，查看每个不合格记录的回放视频，选择性删除（删源即删视频）或还原。仅管理员账号可访问。</div>
+  </div>
+</div>
+
+<script>
+  let currentUser = localStorage.getItem('qc_user') || '';
+  let isAdmin = false;
+  if (currentUser) document.getElementById('userName').value = currentUser;
+
+  async function api(path, opts = {}) {
+    try {
+      const r = await fetch(path, {
+        credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json'},
+        ...opts,
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+      const text = await r.text();
+      try { return JSON.parse(text); } catch (e) { return {ok: false, error: '非JSON响应: ' + text.slice(0, 200)}; }
+    } catch (e) {
+      return {ok: false, error: '网络/请求失败: ' + e.message};
+    }
+  }
+
+  // 统一处理 session_kicked 错误：被单 session 约束踢出时，弹提示并引导重新登录
+  function handleSessionError(res) {
+    if (res.error === 'session_kicked') {
+      alert(res.msg || '您的账号已在其他设备登录，请重新登录');
+      showLogin();
+      return true;
+    }
+    if (res.error === 'session_expired') {
+      alert(res.msg || '登录超时被强制清退，请重新登录');
+      showLogin();
+      return true;
+    }
+    if (res.error === 'not_logged_in') {
+      showLogin();
+      return true;
+    }
+    return false;
+  }
+
+  function badgeHtml(d) {
+    let badge = (d.n_episodes > 0)
+      ? `<span class="badge b-has">${d.n_episodes} 条</span>`
+      : `<span class="badge b-zero">0 条</span>`;
+    if (d.locked_by) {
+      if (d.locked_by_me) badge += `<span class="badge b-me">由你编辑中</span>`;
+      else badge += `<span class="badge b-lock">被 ${d.locked_by} 占用</span>`;
+    }
+    return badge;
+  }
+
+  function actionsHtml(d) {
+    if (d.locked_by && !d.locked_by_me) {
+      // 被他人独占锁占用：编辑禁用，但只读查看仍可用（P④ 核心）
+      // 若已有协作任务，仍可点击「发起协作/加入」查看，但不抢他人锁
+      return `<button disabled>进入标注</button>` +
+             `<button onclick="viewDoc('${d.doc_id}')">只读查看</button>`;
+    }
+    if (d.locked_by_me) {
+      return `<button onclick="editDoc('${d.doc_id}', ${d.n_episodes})">继续标注</button>` +
+             `<button class="secondary" onclick="releaseDoc('${d.doc_id}')">释放</button>`;
+    }
+    // 发起协作 放在 进入标注 左边；其余功能不变
+    return `<button onclick="startCollab('${d.doc_id}', ${d.n_episodes})">发起协作</button>` +
+           `<button onclick="editDoc('${d.doc_id}', ${d.n_episodes})">进入标注</button>` +
+           `<button class="secondary" onclick="viewDoc('${d.doc_id}')">只读查看</button>`;
+  }
+
+  function renderDoc(d) {
+    const div = document.createElement('div');
+    div.className = 'doc';
+    div.dataset.doc = d.doc_id;
+    div.innerHTML =
+      `<div><div class="name">${d.doc_id}${badgeHtml(d)}</div>` +
+      `<div class="meta">${d.n_episodes > 0 ? '可标注' : '暂无数据'}</div></div>` +
+      `<div class="actions">${actionsHtml(d)}</div>`;
+    return div;
+  }
+
+  async function loadDocs() {
+    const res = await api('/api/documents');
+    if (handleSessionError(res)) return;
+    const tb = document.getElementById('docList');
+    tb.innerHTML = '';
+    if (!res.documents || !res.documents.length) {
+      tb.innerHTML = '<div class="sub">暂无文档。请先在服务器运行：python3 scan_document_dirs.py</div>';
+      return;
+    }
+    for (const d of res.documents) tb.appendChild(renderDoc(d));
+    document.getElementById('docErr').textContent = `共 ${res.documents.length} 个文档`;
+  }
+
+  // SSE 实时刷新锁状态（P⑤）：只更新徽章/按钮，不整页重绘
+  function applyLocks(locks) {
+    document.querySelectorAll('#docList .doc').forEach(el => {
+      const id = el.dataset.doc;
+      const lock = locks[id];
+      const d = {doc_id: id, n_episodes: 0, locked_by: lock ? lock.locked_by : null,
+                 locked_by_me: lock ? (lock.session_id === curSid) : false};
+      // n_episodes 保留原值
+      const prev = el.querySelector('.meta').textContent;
+      d.n_episodes = prev.includes('可标注') ? 1 : 0;
+      el.querySelector('.name').innerHTML = id + badgeHtml(d);
+      el.querySelector('.actions').innerHTML = actionsHtml(d);
+    });
+  }
+
+  let curSid = null;
+  let es = null;
+  function openSSE() {
+    if (es) return;
+    try {
+      es = new EventSource('/api/events');
+      es.addEventListener('lock_changed', e => {
+        const data = JSON.parse(e.data);
+        applyLocks(data.locks || {});
+      });
+      es.onopen = () => {
+        document.getElementById('live').classList.add('on');
+        document.getElementById('liveText').textContent = '实时连接：已连接';
+      };
+      es.onerror = () => {
+        document.getElementById('live').classList.remove('on');
+        document.getElementById('liveText').textContent = '实时连接：断开（将自动重连）';
+      };
+    } catch (e) { /* 不支持则依赖轮询 */ }
+  }
+
+  // ---- 密码弹窗状态 ----
+  let pwdModalMode = '';       // 'set' | 'enter'
+  let pendingUserName = '';
+
+  async function login() {
+    const name = document.getElementById('userName').value.trim();
+    if (!name) { document.getElementById('loginErr').textContent = '请输入名字'; return; }
+    document.getElementById('loginErr').textContent = '';
+    // 先不带密码尝试登录
+    const res = await api('/api/login', {method: 'POST', body: {user_name: name, password: ''}});
+    if (res.ok) {
+      currentUser = name;
+      isAdmin = !!res.is_admin;
+      curSid = res.session_id;
+      localStorage.setItem('qc_user', name);
+      if (res.need_set_password) { showPwdModal('set', name); return; }
+      showLoggedIn();
+      return;
+    }
+    // 失败：根据错误类型弹密码框
+    if (res.error === 'invalid_password') {
+      showPwdModal('enter', name);
+      document.getElementById('pwdModalErr').textContent = '密码错误，请重新输入';
+    } else {
+      document.getElementById('loginErr').textContent = res.error || '登录失败';
+    }
+  }
+
+  function showPwdModal(mode, name) {
+    pwdModalMode = mode;
+    pendingUserName = name;
+    const modal = document.getElementById('pwdModal');
+    const title = document.getElementById('pwdModalTitle');
+    const input = document.getElementById('modalPwdInput');
+    const err = document.getElementById('pwdModalErr');
+    title.textContent = mode === 'set' ? '设置管理员密码' : '请输入密码';
+    input.value = '';
+    input.placeholder = mode === 'set' ? '至少 6 位密码' : '请输入密码';
+    err.textContent = '';
+    modal.style.display = 'flex';
+    input.focus();
+  }
+
+  function hidePwdModal() {
+    document.getElementById('pwdModal').style.display = 'none';
+    pwdModalMode = '';
+    pendingUserName = '';
+  }
+
+  async function onPwdModalOk() {
+    const pwd = document.getElementById('modalPwdInput').value;
+    const errEl = document.getElementById('pwdModalErr');
+    errEl.textContent = '';
+
+    if (!pwd) { errEl.textContent = '请输入密码'; return; }
+    if (pwdModalMode === 'set' && pwd.length < 6) { errEl.textContent = '密码至少 6 位'; return; }
+
+    if (pwdModalMode === 'set') {
+      // 设置新密码
+      const res = await api('/api/admin/set-password', {method: 'POST', body: {user_name: pendingUserName, new_password: pwd}});
+      if (!res.ok) { errEl.textContent = '设置失败：' + (res.error || '未知错误'); return; }
+      // 设密成功 → 自动用新密码登录
+      hidePwdModal();
+      const res2 = await api('/api/login', {method: 'POST', body: {user_name: pendingUserName, password: pwd}});
+      if (!res2.ok) { document.getElementById('loginErr').textContent = '自动登录失败：' + (res2.error || ''); return; }
+      currentUser = pendingUserName;
+      isAdmin = !!res2.is_admin;
+      curSid = res2.session_id;
+      localStorage.setItem('qc_user', pendingUserName);
+      showLoggedIn();
+    } else {
+      // 输入已有密码重新登录
+      const res = await api('/api/login', {method: 'POST', body: {user_name: pendingUserName, password: pwd}});
+      if (!res.ok) { errEl.textContent = '密码错误'; return; }
+      hidePwdModal();
+      currentUser = pendingUserName;
+      isAdmin = !!res.is_admin;
+      curSid = res.session_id;
+      localStorage.setItem('qc_user', pendingUserName);
+      showLoggedIn();
+    }
+  }
+
+  function showLoggedIn() {
+    document.getElementById('loginCard').classList.add('hidden');
+    document.getElementById('docCard').classList.remove('hidden');
+    document.getElementById('currentUser').textContent = currentUser + (isAdmin ? '（管理员）' : '');
+    document.getElementById('cleanupBtn').style.display = isAdmin ? '' : 'none';
+    loadDocs();
+    openSSE();
+    setInterval(loadDocs, 10000);
+    setInterval(() => api('/api/heartbeat', {method: 'POST'}), 30000);
+  }
+
+  async function editDoc(docId, total) {
+    // 优先加入已有协作任务；没有协作任务再走独占锁
+    const info = await api(`/api/documents/${docId}/my-assignment`).catch(() => ({}));
+    if (info && info.has_assignment) {
+      const mySlot = (info.slots || []).find(s => s.is_mine);
+      if (mySlot) {
+        location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=edit&assign=1`;
+        return;
+      }
+      // 有协作任务但自己未领取：打开弹窗选段
+      openAssignDialog(docId, total);
+      return;
+    }
+    // 无协作任务：抢独占锁（原单人流）
+    const res = await api(`/api/documents/${docId}/lock`, {method: 'POST'});
+    if (!res.ok) {
+      if (handleSessionError(res)) return;
+      if (res.status === 'already_locked') { location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=edit`; return; }
+      const reason = (res.error === 'session_expired') ? (res.msg || '登录超时被强制清退，请重新登录')
+                    : (res.status === 'session_not_found') ? '登录已失效，请重新登录'
+                    : (res.error || res.status || '未知错误');
+      alert('进入标注失败：' + reason);
+      loadDocs();
+      return;
+    }
+    location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=edit`;
+  }
+
+  function startCollab(docId, total) {
+    openAssignDialog(docId, total);
+  }
+
+  let assignDocId = null;
+  async function openAssignDialog(docId, total) {
+    assignDocId = docId;
+    const info = await api(`/api/documents/${docId}/my-assignment`).catch(()=>({}));
+    const hasTask = info && info.has_assignment;
+    const totalN = info.total || total || 0;
+    const qcDone = info.qc_done || 0;
+    const assignable = info.assignable || (totalN - qcDone);
+    const defN = Math.min(assignable || totalN || 200, 200);
+    const box = document.getElementById('assignModalBody');
+    let html = `<p style="margin:0 0 6px">本文档共 <b>${totalN}</b> 条回合。</p>`;
+    html += `<p style="margin:0 0 6px">已质检 <b>${qcDone}</b> 回合。</p>`;
+    html += `<p style="margin:0 0 12px;color:#86efac">可分配共 <b>${assignable}</b> 个回合。</p>`;
+
+    if (hasTask) {
+      const claimedNames = (info.slots || []).map(s => s.claimed_name).filter(Boolean);
+      html += `<p style="margin:0 0 10px;color:#fdba74">已有协作任务：<b>${info.k}</b> 个接口分 <b>${info.n}</b> 条` +
+              (claimedNames.length ? `（已认领：${claimedNames.join('、')}）` : '') + `。</p>`;
+      // 段卡片
+      html += `<div style="margin:0 0 12px"><b>选择接口进入：</b></div>`;
+      html += `<div id="slotCards" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">`;
+      let allClaimed = true;
+      for (const s of (info.slots || [])) {
+        let status, disabled = false, clickAction = '';
+        if (s.is_mine) {
+          status = '我的段（点击进入）';
+          clickAction = `goDashboard('${docId}', 'edit')`;
+        } else if (s.claimed_by) {
+          status = `已领取：${s.claimed_name || '未知'}`;
+          disabled = true;
+        } else {
+          status = '可领取';
+          clickAction = `doClaim('${docId}', ${s.index})`;
+          allClaimed = false;
+        }
+        const style = disabled
+          ? 'background:#374151;color:#9ca3af;cursor:not-allowed;border:1px solid #4b5563'
+          : 'background:#1f2937;color:#e5e7eb;cursor:pointer;border:1px solid #3b82f6';
+        const onclick = disabled ? '' : `onclick="${clickAction}"`;
+        // 管理员专属：已领取的接口右侧显示「释放」按钮（强制归还到可领取池，不必等超时）
+        const relBtn = (isAdmin && s.claimed_by)
+          ? `<button onclick="adminReleaseSlot('${docId}', ${s.index}, event)" ` +
+            `style="flex:0 0 auto;padding:4px 12px;font-size:12px;background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;border-radius:6px;cursor:pointer">释放</button>`
+          : '';
+        html += `<div class="slot-card" ${onclick} style="padding:10px 12px;border-radius:6px;${style};display:flex;align-items:center;justify-content:space-between;gap:8px">` +
+                `<div style="min-width:0">` +
+                `<div style="font-weight:bold">接口 ${s.index + 1}</div>` +
+                `<div style="font-size:13px;margin-top:4px">${s.count} 条 · ${status}</div>` +
+                `</div>` + relBtn +
+                `</div>`;
+      }
+      html += `</div>`;
+      if (allClaimed && !(info.slots || []).some(s => s.is_mine)) {
+        html += `<p style="color:#fca5a5;margin:0 0 12px">该文档协作段已满员，你仅可只读查看。</p>` +
+                `<button id="assignViewOnly" class="btn-secondary" style="width:100%">只读查看</button>`;
+      }
+      html += `<div class="row" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">` +
+              `<button id="assignCancel" class="btn-secondary">取消</button>` +
+              `<button id="assignReset" class="btn-primary">重置协作模式</button>` +
+              `</div>`;
+    } else {
+      html += `
+        <label>协作分类</label>
+        <div style="margin:6px 0 12px;font-size:13px">
+          <label style="display:block;margin:4px 0;cursor:pointer"><input type="radio" name="assignScope" value="pending" checked onchange="onAssignScopeChange(${assignable || 0}, ${totalN || 0})"> 按未完成回合（未质检 <b>${assignable}</b> 条）</label>
+          <label style="display:block;margin:4px 0;cursor:pointer"><input type="radio" name="assignScope" value="all" onchange="onAssignScopeChange(${assignable || 0}, ${totalN || 0})"> 按全部回合（含已质检可重标，共 <b>${totalN}</b> 条）</label>
+          <label style="display:block;margin:4px 0;cursor:pointer"><input type="radio" name="assignScope" value="custom" onchange="onAssignScopeChange(${assignable || 0}, ${totalN || 0})"> 按选择回合（自选标注状态 + 条号范围）</label>
+        </div>
+        <div id="assignCustomBox" style="display:none;margin:6px 0 12px">
+          <label>标注状态</label>
+          <select id="assignLabelFilter" style="width:100%;margin:4px 0 10px">
+            <option value="all">全部标注</option>
+            <option value="seg">已记录片段</option>
+            <option value="fail">无可用片段</option>
+            <option value="none">未判定</option>
+          </select>
+          <label>回合范围（条号，按列表正序页号，如 80~300）</label>
+          <input type="text" id="assignRange" placeholder="如 80~300（留空 = 1~最后一条）" style="width:100%;margin:4px 0">
+        </div>
+        <div id="assignNBox">
+        <label>分配条数 N（取前 N 条按倒序切分，超过池上限则按池上限）</label>
+        <input type="number" id="assignN" min="1" max="${assignable || 999999}" value="${defN}" style="width:100%;margin:6px 0 12px">
+        </div>
+        <label>接口数 K（1-6 个领取接口）</label>
+        <input type="number" id="assignK" min="1" max="6" value="2" style="width:100%;margin:6px 0 14px">
+        <div class="row" style="display:flex;gap:8px;justify-content:flex-end">
+          <button id="assignCancel" class="btn-secondary">取消</button>
+          <button id="assignStart" class="btn-primary">发起协作分配</button>
+        </div>`;
+    }
+    box.innerHTML = html;
+    document.getElementById('assignModal').style.display = 'flex';
+    document.getElementById('assignCancel').onclick = hideAssignModal;
+    if (document.getElementById('assignStart')) document.getElementById('assignStart').onclick = () => doAssign(docId);
+    if (document.getElementById('assignReset')) document.getElementById('assignReset').onclick = () => confirmResetAssignment(docId, totalN);
+    if (document.getElementById('assignViewOnly')) document.getElementById('assignViewOnly').onclick = () => goDashboard(docId, 'readonly');
+  }
+  function hideAssignModal() { document.getElementById('assignModal').style.display = 'none'; assignDocId = null; }
+  function goDashboard(docId, mode) {
+    const view = mode === 'readonly' ? 'readonly' : 'edit';
+    location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=${view}&assign=1`;
+  }
+  function onAssignScopeChange(pendingN, totalN) {
+    // 切换协作分类：联动更新分配条数 N 的上限与默认值（pending 池=未完成数，all 池=全部数）
+    const scope = (document.querySelector('input[name="assignScope"]:checked') || {}).value || 'pending';
+    const cap = scope === 'all' ? (totalN || 0) : (pendingN || 0);
+    const el = document.getElementById('assignN');
+    if (el) { el.max = cap || 999999; el.value = Math.min(cap || 200, 200); }
+    // 2026-10-12「按选择回合」：custom 用范围而非 N，切换显隐
+    const cbox = document.getElementById('assignCustomBox');
+    const nbox = document.getElementById('assignNBox');
+    if (cbox) cbox.style.display = scope === 'custom' ? '' : 'none';
+    if (nbox) nbox.style.display = scope === 'custom' ? 'none' : '';
+  }
+  async function confirmResetAssignment(docId, total) {
+    // 「重置协作模式」二次确认：是否结束当前协作？是->彻底结束后重打开发起表单；否->返回协作视图
+    const box = document.getElementById('assignModalBody');
+    box.innerHTML = `
+      <p style="margin:0 0 16px">是否结束当前协作？</p>
+      <div class="row" style="display:flex;gap:8px;justify-content:flex-end">
+        <button id="resetNo" class="btn-secondary">否</button>
+        <button id="resetYes" class="btn-primary">是</button>
+      </div>`;
+    document.getElementById('resetNo').onclick = () => openAssignDialog(docId, total);
+    document.getElementById('resetYes').onclick = async () => {
+      const r = await api(`/api/documents/${encodeURIComponent(docId)}/end-assignment`, {method: 'POST'});
+      if (r && r.ok) {
+        openAssignDialog(docId, total);  // 协作已结束，重新渲染为发起表单（含协作分类单选）
+      } else {
+        alert('无法结束协作：' + ((r && (r.error || r.message)) || '未知错误') + '（仅发起者或管理员可操作）');
+      }
+    };
+  }
+  async function doAssign(docId) {
+    const n = parseInt(document.getElementById('assignN').value, 10) || 0;
+    const k = parseInt(document.getElementById('assignK').value, 10) || 0;
+    const scope = (document.querySelector('input[name="assignScope"]:checked') || {}).value || 'pending';
+    if (k < 1 || k > 6) { alert('接口数 K 需在 1-6 之间'); return; }
+    let body = {n, k, scope};
+    if (scope === 'custom') {
+      // 按选择回合：标注状态 + 条号范围（留空 = 1~最后一条，后端按池上限收敛）
+      const lf = document.getElementById('assignLabelFilter').value;
+      const rs = (document.getElementById('assignRange').value || '').trim();
+      let a = 1, b = 999999999;
+      if (rs) {
+        const m = rs.match(/^(\d+)\s*[~\-]\s*(\d+)$/);
+        if (m) { a = +m[1]; b = +m[2]; if (a > b) { const t = a; a = b; b = t; } }
+        else { const v = parseInt(rs, 10); if (isNaN(v) || v < 1) { alert('范围格式：80~300 或 5'); return; } a = v; b = v; }
+      }
+      if (a < 1) { alert('起始条号需 >= 1'); return; }
+      body = {k, scope, label_filter: lf, start: a, end: b};
+    }
+    const res = await api(`/api/documents/${docId}/assign`, {method: 'POST', body});
+    if (!res.ok) { alert('发起失败：' + (res.error || res.message || '未知错误')); return; }
+    hideAssignModal();
+    location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=edit&assign=1`;
+  }
+  async function adminReleaseSlot(docId, slotIndex, ev) {
+    if (ev) ev.stopPropagation();   // 防止触发卡片自身的"点击进入"
+    if (!isAdmin) { alert('⛔ 仅管理员可强制释放接口'); return; }
+    if (!confirm('确定强制释放该接口？该段立即回到可领取池（对方已提交的标注不受影响）。')) return;
+    const res = await api(`/api/documents/${docId}/admin-release-slot`, {method: 'POST', body: {slot_index: slotIndex}});
+    if (res.ok) { openAssignDialog(docId); }   // 释放成功：刷新弹窗
+    else { alert('释放失败：' + (res.message || res.error || '未知错误')); }
+  }
+
+  async function doClaim(docId, slotIndex) {
+    const res = await api(`/api/documents/${docId}/claim`, {method: 'POST', body: {slot_index: slotIndex}});
+    if (!res.ok) {
+      if (res.error === 'full') {
+        alert('该段已满，当前仅可只读查看。');
+        openAssignDialog(docId, null);
+        return;
+      }
+      alert('认领失败：' + (res.message || res.error || '未知错误'));
+      return;
+    }
+    hideAssignModal();
+    location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=edit&assign=1`;
+  }
+
+  async function viewDoc(docId) {
+    const res = await api(`/api/documents/${docId}/select`, {method: 'POST'});
+    if (handleSessionError(res)) return;
+    if (!res.ok) { alert('只读查看失败：' + (res.error || '未知错误')); return; }
+    location.href = `/local_qc.html?doc_id=${encodeURIComponent(docId)}&view=readonly`;
+  }
+
+  async function releaseDoc(docId) {
+    if (!confirm('确定释放该文档？')) return;
+    const res = await api(`/api/documents/${docId}/release`, {method: 'POST'});
+    if (!res.ok) { alert('释放失败：' + (res.error || '未知错误')); }
+    loadDocs();
+  }
+
+  async function logout() {
+    await api('/api/logout', {method: 'POST'});
+    localStorage.removeItem('qc_user');
+    if (es) { es.close(); es = null; }
+    location.reload();
+  }
+
+  // 清理不合格 HDF5：跳转到管理员页面（后端 _require_admin 校验 is_admin）
+  function doCleanup() {
+    if (!isAdmin) {
+      alert('⛔ 仅管理员账号可访问清理页面。\n当前登录用户：' + currentUser);
+      return;
+    }
+    location.href = '/cleanup.html';
+  }
+
+  document.getElementById('loginBtn').onclick = login;
+  document.getElementById('userName').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+  document.getElementById('logoutBtn').onclick = logout;
+  document.getElementById('refreshBtn').onclick = loadDocs;
+  document.getElementById('cleanupBtn').onclick = doCleanup;
+  // 典型案例：所有人可见（不依赖 isAdmin），跳转只读回放页
+  document.getElementById('casesBtn').onclick = function () { location.href = '/typical_cases.html'; };
+
+  // 密码弹窗事件
+  document.getElementById('pwdModalOk').onclick = onPwdModalOk;
+  document.getElementById('pwdModalCancel').onclick = hidePwdModal;
+  document.getElementById('modalPwdInput').addEventListener('keydown', e => { if (e.key === 'Enter') onPwdModalOk(); });
+  // 点击遮罩层关闭
+  document.getElementById('pwdModal').addEventListener('click', e => { if (e.target.id === 'pwdModal') hidePwdModal(); });
+
+  (async function init() {
+    /* 2026-10-12：不再把 localStorage 的 qc_user 当作「是否问后端」的开关。
+       原写法在 qc_user 丢失（清缓存/换浏览器/隐私模式/站点数据被清）时，
+       即使服务端会话完全有效也直接显示登录框，且不发任何请求，后端全无痕迹
+       —— 表现为「点返回列表被大退到登录页」。改为无条件先问一次 /api/me：
+       后端说登录着就直接进列表，用户名以后端返回为准（并回写 localStorage 供下次预填）。 */
+    const res = await api('/api/me').catch(() => null);
+    if (res && res.ok) {
+      currentUser = res.user_name || currentUser || '';
+      curSid = res.session_id || '';
+      isAdmin = !!res.is_admin;
+      if (currentUser) { try { localStorage.setItem('qc_user', currentUser); } catch (e) {} }
+      showLoggedIn();
+    } else {
+      // 真未登录（或服务重启换签发密钥）：保留用户名预填输入框，管理员只需补密码
+      const stale = currentUser;
+      try { localStorage.removeItem('qc_user'); } catch (e) {}
+      currentUser = '';
+      const inp = document.getElementById('userName');
+      if (inp && stale) inp.value = stale;
+    }
+  })();
+</script>
+</body>
+</html>

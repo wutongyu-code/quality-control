@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>清理不合格 HDF5 · robot_qc 管理后台</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1e293b, #0f172a); color: #e2e8f0;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  /* 顶栏 */
+  .header {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .header h1 { font-size: 20px; margin: 0; }
+  .header .sub { font-size: 13px; color: #94a3b8; }
+  .header .spacer { flex: 1; }
+
+  /* 统计卡 */
+  .stats {
+    display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
+  }
+  .stat-card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+    padding: 14px 20px; min-width: 130px;
+  }
+  .stat-card .label { font-size: 12px; color: #94a3b8; }
+  .stat-card .value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .stat-card.active .value { color: #38bdf8; }
+  .stat-card.trashed .value { color: #fdba74; }
+
+  /* 工具栏 */
+  .toolbar {
+    display: flex; gap: 10px; align-items: center; margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  button {
+    padding: 9px 16px; border: none; border-radius: 9px;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:hover:not(:disabled) { opacity: .85; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: #38bdf8; color: #06283d; }
+  .btn-danger { background: #ef4444; color: #fff; }
+  .btn-success { background: #22c55e; color: #06283d; }
+  .btn-secondary { background: transparent; color: #94a3b8; border: 1px solid #475569; }
+  .btn-secondary:hover { background: #334155; color: #e2e8f0; }
+
+  /* 表格 */
+  .table-wrap {
+    background: #1e293b; border: 1px solid #334155; border-radius: 12px;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead { background: #0f172a; }
+  th {
+    text-align: left; padding: 11px 14px; font-weight: 600; color: #cbd5e1;
+    white-space: nowrap; border-bottom: 1px solid #334155;
+  }
+  td {
+    padding: 10px 14px; border-bottom: 1px solid #1e293b; vertical-align: middle;
+  }
+  tr:hover { background: rgba(56,189,248,.04); }
+  tr:last-child td { border-bottom: none; }
+
+  /* 状态标签 */
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;
+  }
+  .badge-active { background: #064e3b; color: #6ee7b7; }
+  .badge-trashed { background: #7c2d12; color: #fdba74; }
+  .badge-nf { background: #334155; color: #94a3b8; }
+
+  /* 视频预览 */
+  .video-cell { max-width: 320px; }
+  .video-preview {
+    width: 100%; max-height: 180px; border-radius: 8px;
+    background: #000; display: none;
+  }
+  .video-preview.show { display: block; }
+  .video-toggle {
+    cursor: pointer; color: #38bdf8; font-size: 12px; user-select: none;
+  }
+  .video-toggle:hover { text-decoration: underline; }
+
+  /* 操作按钮 */
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn-xs { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+
+  /* 复选框 */
+  input[type="checkbox"] {
+    width: 16px; height: 16px; accent-color: #38bdf8; cursor: pointer;
+  }
+
+  /* 消息区 */
+  .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .msg-ok { color: #6ee7b7; }
+  .msg-err { color: #f87171; }
+
+  /* 加载态 */
+  .loading { text-align: center; padding: 40px; color: #64748b; }
+  .loading .spinner {
+    display: inline-block; width: 28px; height: 28px;
+    border: 3px solid #334155; border-top-color: #38bdf8;
+    border-radius: 50%; animation: spin .8s linear infinite;
+    vertical-align: middle; margin-right: 10px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading .hint { font-size: 12px; color: #64748b; margin-top: 8px; }
+  .timer-warn { color: #fdba74; font-size: 12px; margin-top: 6px; }
+
+  /* 空状态 */
+  .empty { text-align: center; padding: 40px; color: #64748b; }
+
+  /* 确认弹窗遮罩 */
+  .overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    z-index: 100; align-items: center; justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .dialog {
+    background: #1e293b; border: 1px solid #475569; border-radius: 14px;
+    padding: 28px; max-width: 460px; width: 90%;
+  }
+  .dialog h3 { margin: 0 0 12px; font-size: 17px; }
+  .dialog p { color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
+  .dialog .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 顶栏 -->
+  <div class="header">
+    <div>
+      <h1>🗑️ 清理不合格 HDF5</h1>
+      <div class="sub">不合格记录管理 · 删源即删视频 · 可还原</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn-secondary" onclick="history.back()">← 返回文档列表</button>
+    <button class="btn-secondary" onclick="loadList()">🔄 刷新</button>
+  </div>
+
+  <!-- 统计 -->
+  <div class="stats" id="statsBar">
+    <div class="stat-card active"><div class="label">待删除</div><div class="value" id="statActive">-</div></div>
+    <div class="stat-card trashed"><div class="label">已删除（可还原）</div><div class="value" id="statTrashed">-</div></div>
+    <div class="stat-card"><div class="label">总计</div><div class="value" id="statTotal">-</div></div>
+  </div>
+
+  <!-- 工具栏 -->
+  <div class="toolbar" id="toolbar">
+    <label style="font-size:13px;color:#cbd5e1;display:flex;align-items:center;gap:6px;">
+      <input type="checkbox" id="selectAll" onchange="toggleSelectAll(this)"> 全选当前页
+    </label>
+    <div class="spacer"></div>
+    <label for="docFilter" style="font-size:13px;color:#94a3b8;">按文档筛选：</label>
+    <select id="docFilter" onchange="onDocFilterChange(this)" style="padding:8px 10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:13px;min-width:180px;max-width:260px;cursor:pointer;">
+      <option value="">— 全部文档 —</option>
+    </select>
+    <span id="filterCount" style="font-size:12px;color:#64748b;margin-left:4px;"></span>
+    <button class="btn-secondary btn-xs" id="autoJudgeBtn" onclick="runAutoJudge()">⚡ 自动判定不合格</button>
+    <button class="btn-danger btn-xs" id="batchDeleteBtn" onclick="batchDelete()" disabled>🗑️ 删除选中</button>
+    <button class="btn-success btn-xs" id="batchRestoreBtn" onclick="batchRestore()" disabled>↩️ 还原选中</button>
+  </div>
+
+  <!-- 表格 -->
+  <div class="table-wrap" id="tableWrap">
+    <div class="loading" id="loadingMsg">正在加载不合格记录…</div>
+  </div>
+
+  <!-- 消息 -->
+  <div class="msg" id="msg"></div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="overlay" id="confirmDlg">
+  <div class="dialog">
+    <h3 id="dlgTitle">确认操作</h3>
+    <p id="dlgBody"></p>
+    <div class="dlg-actions">
+      <button class="btn-secondary" onclick="closeDlg()">取消</button>
+      <button class="btn-primary" id="dlgOkBtn" onclick="onDlgConfirm()">确认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── API ────────────────────────────────────────────────────────────
+  async function api(path, opts = {}) {
+    try {
+      const r = await fetch(path, {
+        credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json'},
+        ...opts,
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+      const text = await r.text();
+      try { return JSON.parse(text); } catch(e) { return {ok:false, error:'非JSON响应: '+text.slice(0,200)}; }
+    } catch(e) { return {ok:false, error:'网络失败: '+e.message}; }
+  }
+
+  // ── 自动判定 ─────────────────────────────────────────────────────────
+  async function runAutoJudge() {
+    const btn = document.getElementById('autoJudgeBtn');
+    if (!confirm('自动判定将对明显不合格的 episode 标为「不合格」（时长过短 / 无相机录像 / 帧数过少 / 采样率过低）。\n已有人工标注的不会覆盖。\n\n确认执行？')) return;
+    btn.disabled = true;
+    btn.textContent = '⏳ 判定中…';
+    showMsg('正在自动判定，请稍候…', '');
+    const res = await api('/api/admin/auto-judge', {method: 'POST', body: {}});
+    btn.disabled = false;
+    btn.textContent = '⚡ 自动判定不合格';
+    if (!res.ok) { showMsg('自动判定失败: ' + (res.error || '未知错误'), 'err'); return; }
+    const r = res.result || {};
+    let total, docs;
+    if (r.total_auto_failed !== undefined) { total = r.total_auto_failed; docs = r.docs_processed; }
+    else { total = r.auto_failed; docs = 1; }
+    showMsg(`自动判定完成：共 ${total} 个 episode 判定为不合格（涉及 ${docs} 个文档）。列表已刷新。`, 'ok');
+    loadList();
+  }
+
+  // ── 状态 ───────────────────────────────────────────────────────────
+  let items = [];          // 当前列表数据
+  let selected = new Set(); // 选中的 (doc,ep) key 集合
+  let pendingAction = null; // 等待确认的操作: {type, ids}
+  let currentDocFilter = ''; // 当前文档筛选
+
+  function epKey(it) { return it.doc_id + '|' + it.episode_id; }
+
+  function getFilteredItems() {
+    if (!currentDocFilter) return items;
+    return items.filter(it => it.doc_id === currentDocFilter);
+  }
+
+  function populateDocFilter() {
+    const sel = document.getElementById('docFilter');
+    // 保留当前选中的值
+    const prev = sel.value;
+    // 去重排序
+    const docs = Array.from(new Set(items.map(it => it.doc_id))).sort();
+    sel.innerHTML = '<option value="">— 全部文档 —</option>' +
+      docs.map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
+    // 若之前选的文档仍存在则恢复；否则回到全部
+    if (docs.includes(prev)) {
+      sel.value = prev;
+      currentDocFilter = prev;
+    } else {
+      sel.value = '';
+      currentDocFilter = '';
+    }
+  }
+
+  function onDocFilterChange(sel) {
+    currentDocFilter = sel.value;
+    selected.clear();
+    updateToolbar();
+    renderTable(document.getElementById('tableWrap'));
+  }
+
+  function updateFilterCount() {
+    const el = document.getElementById('filterCount');
+    if (!el) return;
+    const visible = getFilteredItems().length;
+    if (!currentDocFilter) {
+      el.textContent = visible > 0 ? `共 ${visible} 条` : '';
+    } else {
+      el.textContent = `显示 ${visible} / ${items.length} 条`;
+    }
+  }
+
+  // ── 加载列表（locate=false：零次 SMB I/O，秒级返回） ──
+  async function loadList() {
+    const tw = document.getElementById('tableWrap');
+    tw.innerHTML = '<div class="loading" id="loadingMsg"><div class="spinner"></div>正在加载不合格记录…</div>';
+    selected.clear();
+    updateToolbar();
+
+    // locate=false：不定位 HDF5 路径（零次 SMB stat），列表只读 outcome JSON
+    const res = await api('/api/admin/cleanup/list?locate=false');
+
+    if (!res.ok) {
+      if (res.error?.includes('forbidden') || res.status === 403) {
+        tw.innerHTML = '<div class="empty">⛔ 无权限：仅管理员账号可访问此页面。<br><br><button class="btn-secondary" onclick="history.back()">← 返回</button></div>';
+        return;
+      }
+      tw.innerHTML = '<div class="empty" style="color:#f87171">加载失败: ' + (res.error||'未知错误或请求超时(NAS扫描过慢)') + '<br><br><button class="btn-secondary" onclick="loadList()">🔄 重试</button></div>';
+      return;
+    }
+
+    items = res.items || [];
+    // fast 模式下后端不过滤，我们前端统计
+    const nActive = items.filter(it => it.status === 'active').length;
+    const nTrashed = items.filter(it => it.status === 'trashed').length;
+    document.getElementById('statActive').textContent = nActive;
+    document.getElementById('statTrashed').textContent = nTrashed;
+    document.getElementById('statTotal').textContent = res.total || items.length;
+
+    if (!items.length) {
+      tw.innerHTML = '<div class="empty">✅ 当前没有需要处理的不合格记录。</div>';
+      return;
+    }
+    populateDocFilter();
+    renderTable(tw);
+  }
+
+  function renderTable(container) {
+    const visibleItems = getFilteredItems();
+    if (!visibleItems.length) {
+      container.innerHTML = `<div class="empty">📂 该文档没有不合格记录。</div>`;
+      updateFilterCount();
+      return;
+    }
+    let html = `<table><thead><tr>
+      <th style="width:36px"><input type="checkbox" id="theadCb" onchange="toggleSelectAll(this)"></th>
+      <th>文档 ID</th>
+      <th>Episode ID</th>
+      <th>回放视频</th>
+      <th>状态</th>
+      <th>问题描述</th>
+      <th style="width:160px">操作</th>
+    </tr></thead><tbody>`;
+    for (const it of visibleItems) {
+      const k = epKey(it);
+      const checked = selected.has(k) ? 'checked' : '';
+      const statusBadge = it.status === 'active'
+        ? '<span class="badge badge-active">待删除</span>'
+        : it.status === 'trashed'
+          ? '<span class="badge badge-trashed">已删除（可还原）</span>'
+          : '<span class="badge badge-nf">未找到</span>';
+
+      // 操作按钮
+      let actionBtns = '';
+      if (it.status === 'active') {
+        actionBtns = `<button class="btn-danger btn-xs" onclick="singleDelete('${it.doc_id}','${it.episode_id}')">删除</button>`;
+      } else if (it.status === 'trashed') {
+        actionBtns = `<button class="btn-success btn-xs" onclick="singleRestore('${it.doc_id}','${it.episode_id}')">还原</button>`;
+      }
+
+      html += `<tr data-doc="${it.doc_id}" data-ep="${it.episode_id}">
+        <td><input type="checkbox" class="row-cb" ${checked} data-doc="${it.doc_id}" data-ep="${it.episode_id}" onchange="onRowCheck(this)"></td>
+        <td style="font-family:monospace;font-size:12px">${escHtml(it.doc_id)}</td>
+        <td style="font-family:monospace;font-size:12px">${escHtml(it.episode_id)}</td>
+        <td class="video-cell">${renderVideo(it)}</td>
+        <td>${statusBadge}</td>
+        <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(it.note || '')}">${escHtml(it.note) || '<span style="color:#64748b">—</span>'}</td>
+        <td class="actions">${actionBtns}</td>
+      </tr>`;
+    }
+    html += `</tbody></table>`;
+    container.innerHTML = html;
+    updateFilterCount();
+  }
+
+  function renderVideo(it) {
+    // locate 模式下 episodes_dir 可能为 null，但有 doc_id+episode_id 就能拼视频 URL
+    const videoUrl = `/api/video/${encodeURIComponent(it.doc_id)}/${encodeURIComponent(it.episode_id)}/merged?doc=${encodeURIComponent(it.doc_id)}`;
+    const uid = 'vid_' + it.doc_id.replace(/[^a-zA-Z0-9]/g,'_') + '_' + it.episode_id.replace(/[^a-zA-Z0-9]/g,'_');
+    // has_video=false 明确无视频 → 显示提示；null/true → 显示播放器让用户试播
+    if (it.has_video === false) {
+      return '<span style="color:#64748b;font-size:12px">无回放视频</span>';
+    }
+    const hint = (it.has_video === null) ? ' <span style="color:#94a3b8;font-size:11px">(点击试播)</span>' : '';
+    return `<div>
+      <span class="video-toggle" onclick="toggleVideo('${uid}')">▶ 点击播放 / 收起${hint}</span>
+      <video class="video-preview" id="${uid}" controls preload="none" src="${videoUrl}" type="video/mp4" onerror="this.parentElement.innerHTML='<span style=\\'color:#f87171;font-size:12px\\'>⚠ 无回放视频或加载失败</span>'"></video>
+    </div>`;
+  }
+
+  function toggleVideo(id) {
+    const v = document.getElementById(id);
+    if (!v) return;
+    v.classList.toggle('show');
+    if (v.classList.contains('show')) { try { v.play(); } catch(_){} }
+    else { v.pause(); v.currentTime = 0; }
+  }
+
+  // ── 选择逻辑 ───────────────────────────────────────────────────────
+  function onRowCheck(cb) {
+    const k = epKey({doc_id: cb.dataset.doc, episode_id: cb.dataset.ep});
+    if (cb.checked) selected.add(k); else selected.delete(k);
+    syncHeadCb();
+    updateToolbar();
+  }
+
+  function toggleSelectAll(source) {
+    const allChecked = source.checked;
+    // 同步另一个全选 checkbox
+    const headCb = document.getElementById('theadCb');
+    const selAll = document.getElementById('selectAll');
+    if (source === headCb) selAll.checked = allChecked;
+    if (source === selAll) headCb.checked = allChecked;
+    document.querySelectorAll('.row-cb').forEach(cb => {
+      cb.checked = allChecked;
+      const k = epKey({doc_id: cb.dataset.doc, episode_id: cb.dataset.ep});
+      if (allChecked) selected.add(k); else selected.delete(k);
+    });
+    updateToolbar();
+  }
+
+  function syncHeadCb() {
+    const cbs = document.querySelectorAll('.row-cb');
+    const headCb = document.getElementById('theadCb');
+    if (headCb && cbs.length) {
+      headCb.checked = selected.size === cbs.length;
+      headCb.indeterminate = selected.size > 0 && selected.size < cbs.length;
+    }
+  }
+
+  function updateToolbar() {
+    const n = selected.size;
+    const delBtn = document.getElementById('batchDeleteBtn');
+    const resBtn = document.getElementById('batchRestoreBtn');
+    delBtn.disabled = n === 0;
+    resBtn.disabled = n === 0;
+    if (n > 0) {
+      delBtn.textContent = `🗑️ 删除选中 (${n})`;
+      resBtn.textContent = `↩️ 还原选中 (${n})`;
+    } else {
+      delBtn.textContent = '🗑️ 删除选中';
+      resBtn.textContent = '↩️ 还原选中';
+    }
+  }
+
+  // ── 操作：单删 / 单还原 / 批量 ─────────────────────────────────────
+  function singleDelete(docId, epId) {
+    confirmDlg(
+      '确认删除',
+      `确定要删除以下记录吗？<br><br><b>文档:</b> ${escHtml(docId)}<br><b>Episode:</b> ${escHtml(epId)}<br><br>HDF5 源文件和对应的回放视频目录将被移入回收站（可还原）。`,
+      () => execDelete([[docId, epId]])
+    );
+  }
+
+  function singleRestore(docId, epId) {
+    confirmDlg(
+      '确认还原',
+      `确定要还原以下记录吗？<br><br><b>文档:</b> ${escHtml(docId)}<br><b>Episode:</b> ${escHtml(epId)}<br><br>将从回收站恢复 HDF5 源文件和视频目录到原始位置。`,
+      () => execRestore([[docId, epId]])
+    );
+  }
+
+  function batchDelete() {
+    const ids = getSelectedIds();
+    if (!ids.length) return;
+    confirmDlg(
+      `批量删除 (${ids.length} 条)`,
+      `确定要删除选中的 ${ids.length} 条记录吗？<br><br>所有 HDF5 源文件和对应回放视频将被移入回收站，之后可以逐条还原。`,
+      () => execDelete(ids)
+    );
+  }
+
+  function batchRestore() {
+    const ids = getSelectedIds();
+    if (!ids.length) return;
+    confirmDlg(
+      `批量还原 (${ids.length} 条)`,
+      `确定要还原选中的 ${ids.length} 条记录吗？<br><br>将从回收站恢复到原始位置。`,
+      () => execRestore(ids)
+    );
+  }
+
+  function getSelectedIds() {
+    const result = [];
+    for (const it of items) {
+      if (selected.has(epKey(it))) {
+        result.push([it.doc_id, it.episode_id]);
+      }
+    }
+    return result;
+  }
+
+  function updateItemStatus(ids, newStatus) {
+    const keys = new Set(ids.map(([docId, epId]) => epKey({doc_id: docId, episode_id: epId})));
+    let changed = 0;
+    for (const it of items) {
+      if (keys.has(epKey(it))) {
+        it.status = newStatus;
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  function refreshStats() {
+    const nActive = items.filter(it => it.status === 'active').length;
+    const nTrashed = items.filter(it => it.status === 'trashed').length;
+    document.getElementById('statActive').textContent = nActive;
+    document.getElementById('statTrashed').textContent = nTrashed;
+  }
+
+  async function execDelete(ids) {
+    showMsg('正在删除…', '');
+    const res = await api('/api/admin/cleanup/delete', {
+      method: 'POST',
+      body: { episode_ids: ids, also_episodes: true },
+    });
+    if (!res.ok) {
+      showMsg(`删除失败: ${res.error || '未知错误'}`, 'err');
+      return;
+    }
+    showMsg(
+      `✅ 已删除 ${res.deleted} 个 HDF5` +
+      (res.deleted_dirs ? `，${res.deleted_dirs} 个视频目录` : '') +
+      (res.skipped ? `，跳过 ${res.skipped}` : ''),
+      'ok'
+    );
+    updateItemStatus(ids, 'trashed');
+    for (const [docId, epId] of ids) selected.delete(epKey({doc_id: docId, episode_id: epId}));
+    refreshStats();
+    renderTable(document.getElementById('tableWrap'));
+    syncHeadCb();
+    updateToolbar();
+  }
+
+  async function execRestore(ids) {
+    showMsg('正在还原…', '');
+    const res = await api('/api/admin/cleanup/restore', {
+      method: 'POST',
+      body: { episode_ids: ids },
+    });
+    if (!res.ok) {
+      showMsg(`还原失败: ${res.error || '未知错误'}`, 'err');
+      return;
+    }
+    showMsg(
+      `✅ 已还原 ${res.restored} 个 HDF5` +
+      (res.resumed_dirs ? `，${res.restored_dirs} 个视频目录` : '') +
+      (res.skipped ? `，跳过 ${res.skipped}` : ''),
+      'ok'
+    );
+    updateItemStatus(ids, 'active');
+    for (const [docId, epId] of ids) selected.delete(epKey({doc_id: docId, episode_id: epId}));
+    refreshStats();
+    renderTable(document.getElementById('tableWrap'));
+    syncHeadCb();
+    updateToolbar();
+  }
+
+  // ── 弹窗 ───────────────────────────────────────────────────────────
+  function confirmDlg(title, body, onOk) {
+    document.getElementById('dlgTitle').textContent = title;
+    document.getElementById('dlgBody').innerHTML = body;
+    pendingAction = onOk;
+    document.getElementById('confirmDlg').classList.add('show');
+  }
+
+  function closeDlg() {
+    document.getElementById('confirmDlg').classList.remove('show');
+    pendingAction = null;
+  }
+
+  function onDlgConfirm() {
+    const fn = pendingAction;
+    closeDlg();
+    if (fn) fn();
+  }
+
+  // ── 工具 ───────────────────────────────────────────────────────────
+  function showMsg(text, cls) {
+    const el = document.getElementById('msg');
+    el.textContent = text;
+    el.className = 'msg' + (cls ? ' msg-' + cls : '');
+  }
+
+  function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ── 启动 ───────────────────────────────────────────────────────────
+  loadList();
+
+  // 会话保活：与普通标注页一致，每 30s 发一次心跳刷新 last_seen，
+  // 避免管理员在清理页停留超过 EDIT_IDLE_TIMEOUT(默认10分钟) 后被 cleanup_stale
+  // 误删会话，导致点「返回文档列表」回 index 时 /api/me 判 session 失效 → 被弹登录页。
+  setInterval(() => { api('/api/heartbeat', {method:'POST'}).catch(()=>{}); }, 30000);
+</script>
+</body>
+</html>

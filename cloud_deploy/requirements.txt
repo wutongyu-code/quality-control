@@ -1,0 +1,5 @@
+# 机器人采集数据监控站 —— 依赖清单
+# 安装: pip install -r requirements.txt
+# 说明: paho-mqtt 必装; amqtt 仅在用 --sim 本地演示(无 broker 账号时)才需要。
+paho-mqtt>=2.0
+amqtt>=0.11

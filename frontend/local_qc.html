@@ -1,0 +1,2353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>robot_qc 标注平台 · 标注台</title>
+<script src="/static/chart.umd.js"></script>
+<style>
+:root{
+  --bg:#f0f2f5; --card:#fff; --text:#1a1a2e; --muted:#6b7280; --border:#e5e7eb;
+  --primary:#2563eb; --primary-l:#dbeafe; --green:#16a34a; --green-l:#dcfce7;
+  --amber:#d97706; --amber-l:#fef3c7; --red:#dc2626; --red-l:#fee2e2;
+  --purple:#7c3aed; --purple-l:#f3e8ff;
+  --shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,"Microsoft YaHei",sans-serif;
+  background:var(--bg);color:var(--text);line-height:1.6}
+.header{background:#2563eb;color:#fff;padding:12px 24px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px}
+.doc-badge{display:inline-block;margin-left:10px;padding:2px 10px;border-radius:12px;
+  background:rgba(255,255,255,.18);font-size:12px;vertical-align:middle}
+.main{padding:20px 28px;max-width:1500px;margin:0 auto}
+.card{background:var(--card);border-radius:10px;box-shadow:var(--shadow);padding:18px;margin-bottom:18px}
+.card-title{font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card-title::before{content:'';width:4px;height:16px;background:var(--primary);border-radius:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input[type=text],input[type=number]{padding:6px 9px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:#fff}
+.btn{padding:6px 14px;border:0;border-radius:6px;background:var(--primary);color:#fff;font-size:13px;cursor:pointer}
+.btn:hover{filter:brightness(1.06)}
+.btn.secondary{background:var(--muted)}
+.btn.green{background:var(--green)}
+.btn.red{background:var(--red)}
+.btn.purple{background:var(--purple)}
+.btn.amber{background:var(--amber)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.active{outline:2px solid #1e3a5f;outline-offset:1px}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:600}
+.b-smooth{background:var(--green-l);color:var(--green)}
+.b-marginal{background:var(--amber-l);color:var(--amber)}
+.b-bad{background:var(--red-l);color:var(--red)}
+.b-plain{background:#e5e7eb;color:var(--muted)}
+
+/* 回放 + 截取片段区 */
+.viewer{display:none;margin-top:6px}
+.viewer.show{display:block}
+.viewer-body{display:flex;gap:14px;align-items:stretch;padding:16px 0.5cm}
+.video-col{flex:0 0 64%;display:flex;flex-direction:column;gap:8px}
+.video-box{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+.video-box video{width:100%;height:100%;object-fit:contain;background:#000}
+/* 180° 倒转：部分相机安装方向导致画面上下颠倒，点按钮把 video 元素旋转 180° 还原。
+   rotate(180) 不改变包围盒，object-fit:contain 仍正常居中铺满。 */
+#video.flipped{transform:rotate(180deg);}
+/* 防御：翻转态强制隐藏原生控制条（原生控制条绑在 video 元素上，旋转后会甩到顶部且颠倒；
+   即使 JS 的 v.controls=false 因故未生效，这里也兜底隐藏，避免“进度条跑到视频上方”。 */
+#video.flipped::-webkit-media-controls{display:none !important}
+.flip-btn{position:absolute;top:6px;right:8px;z-index:9;pointer-events:auto;
+  background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);
+  border-radius:6px;font:12px/1.4 sans-serif;padding:4px 9px;cursor:pointer}
+.flip-btn.on{background:#1f6feb;border-color:#1f6feb}
+.flip-btn.on.pinned{background:#d9822b;border-color:#d9822b}
+/* 翻转态底部自制控制条（播放/暂停 + 音量 + 全屏）：原生控制条翻转时会甩到顶部且颠倒，无法推回底部，
+   故翻转态用这条，位置固定底部、正立；正常态不显示，原生控制条原样保留。 */
+/* 翻转态底部自制控制条：与白色进度条 #prog（left:140px;right:150px;bottom:13px）同排对齐，
+   播放/声音在进度条左侧、放大在右侧；音量滑杆默认隐藏，点声音才弹出。容器透传点击，避免挡住中间进度条。 */
+.flip-ctrl{position:absolute;left:0;right:0;bottom:13px;z-index:8;display:none;justify-content:space-between;
+  align-items:center;padding:0 18px;pointer-events:none}
+.flip-ctrl.show{display:flex}
+.fc-group{display:flex;align-items:center;gap:8px;pointer-events:auto;position:relative}
+.flip-ctrl button{background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:5px;
+  padding:4px 9px;cursor:pointer;font-size:13px;line-height:1}
+.fc-volpop{display:none;position:absolute;bottom:155%;left:0;background:rgba(0,0,0,.75);padding:6px 8px;border-radius:6px;
+  box-shadow:0 2px 10px rgba(0,0,0,.5)}
+.fc-volpop.show{display:block}
+.fc-volpop input[type=range]{width:90px;accent-color:#fff}
+.vph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#94a3b8;font-size:13px;text-align:center;padding:16px;line-height:1.7}
+.clip-region{flex:1;background:#000;border-radius:8px;color:#e2e8f0;
+  min-height:300px;max-height:calc(100vh - 150px);display:flex;flex-direction:column;overflow:hidden}
+.clip-region h4{font-size:13px;color:#94a3b8;margin:0;padding:12px 12px 8px;font-weight:600;border-bottom:1px solid #1f2937}
+.clip-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:12px;min-height:0;scrollbar-width:thin;scrollbar-color:#334155 #0b1220}
+.clip-list::-webkit-scrollbar{width:9px}
+.clip-list::-webkit-scrollbar-track{background:#0b1220;border-radius:5px}
+.clip-list::-webkit-scrollbar-thumb{background:#334155;border-radius:5px;border:2px solid #0b1220}
+.clip-list::-webkit-scrollbar-thumb:hover{background:#475569}
+.clip-footer{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;
+  border-top:1px solid #1f2937;background:#0d1117}
+.clip-empty{display:flex;align-items:center;justify-content:center;height:100%;
+  color:#64748b;font-size:12px;min-height:240px;text-align:center}
+.seg{background:#111827;border:1px solid #374151;border-radius:8px;padding:9px 11px;font-size:12px;cursor:pointer}
+.seg:hover{border-color:#60a5fa}
+.seg.sel{border-color:#3b82f6;background:#1e293b}
+.seg-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:4px;color:#e2e8f0}
+.seg-seek{color:#60a5fa;font-weight:600;font-size:11.5px}
+.seg-row{color:#94a3b8;line-height:1.7;font-variant-numeric:tabular-nums}
+.seg-label{color:#fbbf24;background:#1f2937;padding:2px 6px;border-radius:4px;margin:4px 0;display:inline-block;font-size:12px}
+/* 片段卡片右键菜单 */
+.ctx-menu{position:fixed;z-index:2100;display:none;background:#1e293b;border:1px solid #475569;border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.45);padding:4px 0;min-width:96px;font-size:12px;color:#e2e8f0;overflow:hidden}
+.ctx-menu.show{display:block}
+.ctx-menu .ctx-item{padding:7px 14px;cursor:pointer;transition:background .12s;white-space:nowrap}
+.ctx-menu .ctx-item:hover{background:#334155;color:#fff}
+/* 视频控制栏：隐藏原生细进度条（由下方自制白条替代） */
+video::-webkit-media-controls-timeline{display:none}
+/* 自制白色进度条：叠在视频控制栏内、圆形白点、避开左右按钮 */
+.vbar{position:absolute;left:140px;right:150px;bottom:13px;height:10px;margin:0;z-index:5;
+  -webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.vbar::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:rgba(255,255,255,.92)}
+.vbar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;
+  background:#fff;border:2px solid rgba(0,0,0,.25);margin-top:-7px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.vbar::-moz-range-track{height:10px;border-radius:5px;background:rgba(255,255,255,.92)}
+.vbar::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.25);cursor:pointer}
+/* 片段标签浮层：播放位置落在某片段区间内时，在视频顶部居中显示该片段注入的标签 */
+.seg-overlay{position:absolute;top:0;left:0;right:0;z-index:6;display:none;justify-content:center;pointer-events:none}
+#vidHud{position:absolute;top:6px;left:8px;z-index:7;pointer-events:none;font:11px/1.6 Consolas,Menlo,monospace;color:#7CFC00;text-shadow:0 1px 2px #000;background:rgba(0,0,0,.5);padding:3px 8px;border-radius:5px;white-space:nowrap}
+.seg-overlay.show{display:flex}
+.seg-overlay .so-tag{max-width:78%;padding:7px 20px;border-radius:0 0 10px 10px;
+  font-size:19px;font-weight:800;letter-spacing:1px;color:#fff;
+  background:linear-gradient(90deg,#ff3b30,#ff9500);
+  box-shadow:0 3px 12px rgba(0,0,0,.55);text-shadow:0 1px 2px rgba(0,0,0,.35);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:12px;color:var(--muted);margin-top:4px}
+.ops{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.warn{color:var(--red)}
+
+/* 分页 */
+.pager{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-left:auto;flex-wrap:wrap}
+.pager button{padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:#fff;color:var(--text);cursor:pointer;font-size:12px}
+.pager button:hover{background:#f8fafc}
+.pager button:disabled{opacity:.45;cursor:not-allowed;background:#f3f4f6}
+.pager .pg-cur{background:var(--primary);color:#fff;border-color:var(--primary)}
+.pager .pg-ellipsis{background:transparent;border:0;cursor:default;color:var(--muted);padding:2px 4px}
+.pager input{width:46px;text-align:center;padding:4px 6px}
+.pg-strip{display:inline-flex;gap:3px;flex-wrap:wrap}
+
+/* 关节折线图 */
+.joint-charts{margin-top:0}
+.jc-title{font-size:15px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.jc-title::before{content:'';width:4px;height:16px;background:var(--primary);border-radius:2px}
+.jc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.jc-cell{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column}
+.jc-cell .ctop{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);margin-bottom:4px;gap:6px}
+.jc-cell .ctop .jname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jc-cell .ctop .vals{font-variant-numeric:tabular-nums;color:var(--text);font-weight:600;flex-shrink:0}
+.jc-cell .cchart{height:90px;position:relative;flex:1;min-height:0}
+
+/* 关节曲线浮窗 */
+.float-win{position:fixed;width:270px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:8px;user-select:none;resize:both;overflow:hidden;min-width:220px;min-height:150px;max-width:92vw;max-height:86vh;display:flex;flex-direction:column}
+.float-win .fw-head{display:flex;align-items:center;gap:6px;cursor:move;margin-bottom:4px;flex-shrink:0}
+.float-win .fw-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.float-win .fw-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.float-win .fw-val{font-variant-numeric:tabular-nums;font-size:12px;font-weight:600;color:var(--primary)}
+.float-win .fw-frame{font-variant-numeric:tabular-nums;font-size:11px;font-weight:600;color:var(--muted);flex-shrink:0}
+.float-win .fw-close{cursor:pointer;color:var(--muted);font-size:14px;line-height:1;padding:0 2px}
+.float-win .fw-close:hover{color:var(--text)}
+.float-win .fw-chart{flex:1;min-height:60px;position:relative}
+.float-win .fw-cursor{position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;border:2px solid #888;background:transparent;transform:translate(-50%,-50%);cursor:grab;touch-action:none;visibility:hidden;z-index:2}
+.float-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px}
+.fp-item{display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden}
+
+.empty{text-align:center;padding:26px;color:var(--muted);font-size:13px}
+
+/* modal */
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2000;display:none;align-items:center;justify-content:center}
+.mask.show{display:flex}
+.modal{background:#fff;border-radius:12px;width:520px;max-width:92vw;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.annot-mask{position:fixed;inset:5vh 0 5vh 0;background:rgba(15,23,42,.5);z-index:3000;display:none;align-items:flex-start;justify-content:center}
+.annot-mask.show{display:flex}
+.annot-box{width:92vw;height:90vh;background:#1c1c1e;border-radius:12px;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.45);overflow:hidden}
+.annot-box iframe{width:100%;height:100%;border:0;background:#1c1c1e}
+.annot-close{position:absolute;top:8px;right:12px;z-index:2;background:#ff453a;color:#fff;border:0;border-radius:8px;height:30px;width:36px;font-size:16px;cursor:pointer}
+.annot-tip{position:absolute;top:8px;left:12px;z-index:2;color:#aeaeb2;font-size:12px;background:rgba(0,0,0,.4);padding:4px 8px;border-radius:6px}
+.modal h4{margin:0 0 10px;font-size:15px}
+.modal textarea,.modal pre{width:100%;min-height:150px;font-family:monospace;font-size:12px;
+  border:1px solid var(--border);border-radius:8px;padding:8px;background:#f8fafc}
+.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
+.status-bar{font-size:12.5px;padding:8px 12px;border-radius:6px;margin-bottom:12px;display:none}
+.status-bar.show{display:block}
+.status-bar.ok{background:var(--green-l);color:var(--green)}
+.status-bar.err{background:var(--red-l);color:var(--red)}
+.status-bar.info{background:var(--primary-l);color:var(--primary)}
+.btn.teal{background:#0d9488}
+/* 划定范围子卡：缩进嵌在有效片段卡内；左上角名称 descriptionN 固定不可改，框内标签可改 */
+.sub-list{margin-top:6px;display:flex;flex-direction:column;gap:5px;padding-left:18px}
+.subseg{font-size:13px;color:#e2e8f0;background:#0b1220;border:1px solid #334155;border-radius:6px;padding:6px 12px;cursor:pointer;width:fit-content;min-width:220px;max-width:88%}
+.subseg.sel{border-color:#22c55e;color:#e2e8f0}
+.sub-name{color:#4ade80;font-weight:600;font-size:12px;letter-spacing:.3px}
+.sub-label{color:#f8fafc;font-weight:600;margin-top:3px}
+.sub-label.empty{color:#64748b;font-weight:400}
+.sub-frames{color:#94a3b8;font-size:12px;margin-top:2px}
+.sub-fr{width:46px;font-size:12px;padding:1px 3px;border:1px solid #475569;border-radius:4px;background:#1e293b;color:#e2e8f0;text-align:center;font-variant-numeric:tabular-nums}
+.sub-fr:focus{outline:none;border-color:#22c55e}
+.seg-fr{width:46px;font-size:12px;padding:1px 3px;border:1px solid #475569;border-radius:4px;background:#1e293b;color:#e2e8f0;text-align:center;font-variant-numeric:tabular-nums}
+.seg-fr:focus{outline:none;border-color:#22c55e}
+/* 左键长按拖动：description 换顺序（仅同片段内）。长按 ≥500ms 且指针未移动才进入拖动态 */
+body.dragging,body.dragging *{cursor:grabbing!important;user-select:none!important}
+.subseg.dragging{opacity:.3;border-style:dashed}
+.subseg.drop-before{box-shadow:0 -3px 0 -1px #22c55e}
+.subseg.drop-after{box-shadow:0 3px 0 -1px #22c55e}
+/* 进度条覆盖层：有效片段=红点端点+浅黄带；划定范围=绿(起)/蓝(止)竖线，右键竖线删除该范围 */
+#barOverlay{position:absolute;left:140px;right:150px;bottom:6px;height:34px;z-index:6;pointer-events:none}
+#barOverlay .vspan{position:absolute;bottom:7px;height:7px;background:rgba(253,224,71,.55);border-radius:3px}
+#barOverlay .vdot{position:absolute;bottom:7px;width:10px;height:10px;border-radius:50%;background:#ef4444;border:1.5px solid #7f1d1d;transform:translateX(-50%)}
+#barOverlay .vline{position:absolute;bottom:0;width:3px;height:26px;transform:translateX(-50%);pointer-events:auto;cursor:context-menu;border-radius:1px}
+#barOverlay .vline.green{background:#22c55e}
+#barOverlay .vline.blue{background:#3b82f6}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <h1 style="margin:0;font-size:18px">本地 QC 标注台<span class="doc-badge" id="docBadge">未选择文档</span><button class="btn red" id="btnTakeover" style="display:none;margin-left:10px;vertical-align:2px">管理员接管（强制解锁）</button><button class="btn secondary" id="btnExit" style="display:none;margin-left:10px;vertical-align:2px" title="返回文档列表（释放锁与协作段，不登出）">返回列表</button><button class="btn secondary" id="btnPrewarm" style="display:none;margin-left:10px;vertical-align:2px" onclick="prewarmDoc()">编译本文档全部视频</button></h1>
+    <div style="font-size:12px;opacity:.85;margin-top:2px">截断（多段） → 结束/继续截断 → 完成截断模式 → 注入标签</div>
+  </div>
+</div>
+
+<div id="collabPanel" style="position:fixed;top:10px;right:14px;z-index:50;display:none;
+     background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;
+     padding:10px 12px;max-width:260px;font-size:12px;line-height:1.6;
+     box-shadow:0 6px 20px rgba(0,0,0,.35)">
+  <div style="font-weight:600;margin-bottom:6px">协作分配 · <span id="collabDoc"></span></div>
+  <div id="collabSlots"></div>
+</div>
+
+<div class="main">
+  <div class="status-bar" id="statusBar"></div>
+
+  <div class="card" id="loginCard" style="display:none">
+    <div class="empty">未登录或会话已过期，请 <a href="/">返回首页登录</a>。</div>
+  </div>
+
+  <!-- 回合筛选条（复刻 8000 站点）：时间范围 + 类型/标注/机器/采集员 + 自由搜索 -->
+  <div class="card" id="filterCard" style="display:none">
+    <div class="row" style="row-gap:6px">
+      <span style="font-size:12px;color:var(--muted)">从</span>
+      <input type="datetime-local" id="fFrom" style="font-size:12px">
+      <span style="font-size:12px;color:var(--muted)">到</span>
+      <input type="datetime-local" id="fTo" style="font-size:12px">
+      <select id="fType" style="min-width:110px"></select>
+      <select id="fLabel" style="min-width:96px"></select>
+      <select id="fMachine" style="min-width:110px"></select>
+      <select id="fCollector" style="min-width:110px"></select>
+      <button class="btn" id="fSearch">搜索</button>
+      <button class="btn teal" id="btnFloat" title="关节曲线浮窗：最多 3 个，可拖动，拖曲线上圆点同步视频进度">浮窗</button>
+      <button class="btn red" id="btnEndAssign" style="display:none" title="清除该文档的协作分配任务，所有人回到独占标注模式">结束协作</button>
+    </div>
+    <input type="text" id="fFree" placeholder="自由搜索：备注 / 时间 / 任务类型 / 机器 / 采集员 / 回合ID"
+           style="width:100%;margin-top:8px;box-sizing:border-box">
+  </div>
+
+  <div class="viewer" id="viewer">
+    <div class="viewer-body">
+      <div class="video-col">
+        <div class="video-box" id="videoBox">
+          <video id="video" controls></video>
+          <div id="vidHud"></div>
+          <div class="vph" id="vph">未载入视频</div>
+          <input type="range" id="prog" class="vbar" min="0" max="1000" value="0" style="display:none">
+          <div id="barOverlay"></div>
+          <div class="seg-overlay" id="segOverlay"><span class="so-tag" id="segOverlayTag"></span></div>
+          <button class="flip-btn" id="btnFlip" title="视频 180° 倒转（相机倒置画面还原）。点按循环：正常 → 已倒转(仅本集) → 固定倒转(整批常驻) → 正常">⇅ 倒转</button>
+          <div class="flip-ctrl" id="flipCtrl">
+            <div class="fc-group">
+              <button id="fcPlay" title="播放/暂停">▶</button>
+              <button id="fcVol" title="静音/取消静音">🔊</button>
+              <div class="fc-volpop" id="fcVolPop"><input type="range" id="fcVolBar" min="0" max="100" value="100" title="音量"></div>
+            </div>
+            <div class="fc-group">
+              <button id="fcFs" title="全屏">⛶</button>
+            </div>
+          </div>
+        </div>
+        <div class="meta" id="epMeta">—</div>
+      </div>
+      <div class="clip-region" id="clipRegion">
+        <h4>截取片段区</h4>
+        <div class="clip-list" id="clipList">
+          <div class="clip-empty">尚无片段。点「截断」开始记录。</div>
+        </div>
+        <div class="clip-footer" id="clipFooter" style="display:none">
+          <button class="btn amber" id="btnSegToggle">结束截断</button>
+          <button class="btn" id="btnFinish" disabled>完成截断模式</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:4px">
+      <div class="ops">
+        <button class="btn red" id="btnTruncate">截断</button>
+        <button class="btn purple" id="btnInject" disabled>注入标签</button>
+        <button class="btn green" id="btnExport" title="随时可用：把当前回合的有效片段/划定范围/主题写入服务器 Keyframes JSON（不再需要先点「注入标签」）">导出json</button>
+        <button class="btn" id="btnSave" disabled style="display:none">保留</button>
+        <button class="btn secondary" id="btnReset">重置</button>
+        <button class="btn teal" id="btnRange" disabled>划定范围</button>
+        <button class="btn teal" id="btnBatch" title="批量：给一批回合（如 3~99 条）的同一 descriptionN 标签或主题注入同一文本">一键标签</button>
+        <button class="btn" id="btnAnnotator" title="在 3/4 屏弹窗打开标注器（拉框 / AI 预标注），自动载入当前回合">🖊 标注器</button>
+
+        <div class="pager" id="pager">
+          <button id="pgPrev">‹ 上一页</button>
+          <span id="pgInfo">第 1 / 1 页（共 0 条回合，每页 1 回合）</span>
+          <button id="pgNext">下一页 ›</button>
+          <span>跳至</span><input type="number" id="pgInput" min="1" value="1"><span>页</span>
+          <div class="pg-strip" id="pgStrip"></div>
+        </div>
+      </div>
+      <div class="hint" id="hint">流程：点「截断」→ 弹窗选「是」开始记录（片段区左下「结束截断」封口，可「继续截断」开下一段）或选「否」直接完成截断模式 → 「划定范围」（可选：有效片段内画子范围，绿线=起点、蓝线=终点，右键竖线删除）→ 「注入标签」（标签=改选中 descriptionN 框内的标签，名称固定；主题=给选中的有效片段，整份 json 仅一个）→ 点「保留」确认是否合格（选「否」该 hdf5 直接进入清理不合格文档区）；「导出json」随时可点，不再需要先注入标签；「一键标签」可批量给一批回合注入同一文本。</div>
+    </div>
+
+    <div class="card joint-charts" id="jointCard" style="display:none">
+      <div class="jc-title">关节折线图（25路）</div>
+      <div class="jc-grid" id="jcGrid"><div class="empty">加载关节数据中…</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- 标注器弹窗（iframe 同源，复用 8000 session） -->
+<div class="annot-mask" id="annotMask">
+  <div class="annot-box">
+    <button class="annot-close" id="annotClose" title="关闭（标注进度保留在弹窗内，可再次打开继续）">×</button>
+    <div class="annot-tip">标注器 · 拉框 / AI 预标注（YOLOE）</div>
+    <iframe id="annotFrame" src="about:blank"></iframe>
+  </div>
+</div>
+
+<!-- 注入标签 -->
+<div class="mask" id="injectMask">
+  <div class="modal">
+    <h4>注入标签 · <span id="injSeg"></span></h4>
+    <p id="injHint" style="font-size:12px;color:var(--muted);margin-bottom:8px">给选中的片段写入自定义标签（可留空，仅保留起止帧）。</p>
+    <input type="text" id="injInput" placeholder="标签：例如 至门前 / 门未开 / 门已开（选中 descriptionN 改的是框内标签，名称不可改）" style="width:100%">
+    <input type="text" id="injTheme" placeholder="主题：给有效片段的（整份 json 仅一个，后填取代先填）" style="width:100%;margin-top:6px">
+    <div class="modal-actions">
+      <button class="btn secondary" id="injCancel">取消</button>
+      <button class="btn purple" id="injOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 一键标签（批量注入） -->
+<div class="mask" id="batchMask">
+  <div class="modal">
+    <h4>一键标签 · 批量注入</h4>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:8px">按当前列表条号给一批回合注入同一文本；只改已导出过 Keyframes JSON 的回合，其余跳过并汇报（不凭空建文件）。</p>
+    <div style="display:flex;gap:6px;align-items:center">
+      <select id="batTarget" style="flex:1">
+        <option value="label">标签：descriptionN 的框内标签</option>
+        <option value="theme">主题：整份 json 仅一个（后填取代先填）</option>
+      </select>
+      <input type="number" id="batDescIdx" min="1" value="1" title="description 编号 N" style="width:70px">
+    </div>
+    <input type="text" id="batRange" placeholder="回合范围：如 3~99 或 5（留空 = 1~最后一条，共随当前列表）" style="width:100%;margin-top:6px">
+    <input type="text" id="batText" placeholder="注入文本：如 开门" style="width:100%;margin-top:6px">
+    <div class="modal-actions">
+      <button class="btn secondary" id="batCancel">取消</button>
+      <button class="btn purple" id="batOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 是否截断 -->
+<div class="mask" id="truncMask">
+  <div class="modal" style="width:320px">
+    <h4>是否截断</h4>
+    <div class="modal-actions">
+      <button class="btn red" id="truncYes">是</button>
+      <button class="btn secondary" id="truncNo">否</button>
+    </div>
+  </div>
+</div>
+
+<!-- 是否保留 -->
+<div class="mask" id="keepMask">
+  <div class="modal" style="width:320px">
+    <h4>是否保留</h4>
+    <div class="modal-actions">
+      <button class="btn green" id="keepYes">是</button>
+      <button class="btn red" id="keepNo">否</button>
+    </div>
+  </div>
+</div>
+
+<!-- 关节曲线浮窗选择（最多 3 个） -->
+<div class="mask" id="floatMask">
+  <div class="modal" style="width:560px">
+    <h4>选择浮窗折线（最多 3 个）· <span id="floatCnt" style="color:var(--primary)">已选 0/3</span></h4>
+    <div class="float-pick" id="floatPick"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="floatCancel">取消</button>
+      <button class="btn teal" id="floatMix" title="把勾选的 2 条及以上折线混合到一个浮窗：同类型共用原始纵坐标，混合类型自动归一化到 0~1">mix</button>
+      <button class="btn purple" id="floatOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 片段卡片右键菜单 -->
+<div id="ctxMenu" class="ctx-menu"><div class="ctx-item" data-action="delete">删除该片段</div></div>
+
+<script>
+/* ─────────────────────────────────────────────────────────────
+   状态
+   ───────────────────────────────────────────────────────────── */
+const S = {
+  docId: '', episodes: [], allEpisodes: [], kfSet: new Set(), idx: -1, page: 1,
+  phase: 'idle',        // idle | truncating | labeling
+  segPhase: 'none',     // none | recording | recorded
+  segments: [], selSeg: -1,
+  playSeg: -1,          // 正在自动播放的片段下标（到结束时刻自动暂停），-1=无
+  theme: '',            // 全局主题（整份 json 仅一个）
+  ranges: [], selRange: -1, rangeDraw: null, rangeSeq: 0,  // 划定范围（有效片段内子范围，可重叠）
+  hasFrames: true, fps: 30, total: 0,
+  exported: false,      // 本回合是否已在服务器存在导出 JSON（删除片段时用于判断是否需要同步）
+};
+const $ = id => document.getElementById(id);
+
+/* ─────────────────────────────────────────────────────────────
+   工具
+   ───────────────────────────────────────────────────────────── */
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function sb(msg, cls){ const b=$('statusBar'); b.textContent=msg; b.className='status-bar show '+(cls||'info'); }
+function hideSb(){ $('statusBar').className='status-bar'; }
+function frameAt(t){ return Math.min(S.total, Math.max(1, Math.round(t*S.fps))); }
+/* labeling 阶段视频是裁剪后的（帧0=原始帧 a），frameAt 返回的是视频帧；
+   划定范围必须把"视频帧时间"换算回"原始帧号"，否则下游 origToVidFrame 会把视频帧当原始帧
+   → 整体左移裁剪偏移 a（≈所见"2s 截断"）。vidToOrigFrame 是 origToVidFrame 的严格逆映射（1-based 原始 / 0-based 视频）。 */
+function vidToOrigFrame(v){
+  v=Math.round(v);
+  const segs=S.segments||[];
+  if(vidIsFull()) return Math.max(1, v+1);
+  if(!segs.length) return Math.max(1, v+1);
+  let cum=0;
+  for(const s of segs){
+    const a=Math.min(s.startFrame,s.endFrame), b=Math.max(s.startFrame,s.endFrame);
+    const len=Math.max(0,b-a+1);
+    if(v<cum+len) return a+(v-cum);
+    cum+=len;
+  }
+  const last=segs[segs.length-1];
+  return Math.max(last.startFrame,last.endFrame);
+}
+/* 视频内容检测：按 meta fps 折算视频帧数，≈S.total → 视频仍是全长未裁剪（截断尚未重编码）；≈kt → 已是裁剪产物。
+   全长→恒等映射，已裁→kt 映射；两种状态下竖线/黄带/回放都落在真实位置。 */
+function vidIsFull(){
+  const v=$('video');
+  if(!v||!v.duration||!(S.fps>0)) return true;
+  const vf=Math.round(v.duration*S.fps), tot=S.total||vf;
+  return Math.abs(vf-tot)<=Math.max(2,tot*0.02);
+}
+function effFps(){
+  const v=$('video');
+  if(!v||!v.duration) return S.fps||0;
+  if(vidIsFull()) return S.fps||0;
+  const kt=keptTotalFrames();
+  return (kt>0)?(kt/v.duration):(S.fps||0);
+}
+/* 标记与回放必须同一把尺子：origFrameAt(标记) 与 vidTimeOfFrame/vidTimeEnd(回放) 统一用视频真实帧率 kt/duration。
+   若标记用 S.fps 而回放用 kt/duration，两者不等时往返映射不闭合 → 点卡片回放比标记点早/晚数帧~1s。 */
+function origFrameAt(t){ return vidToOrigFrame(Math.round((t||0)*effFps())); }
+/* 视频 HUD：左上角实时显示 视频帧/原始帧/秒数/帧率/保留帧数，方便核验 */
+function updateVidHud(){
+  const el=$('vidHud'); if(!el) return;
+  const v=$('video');
+  if(!v||!v.duration){ el.textContent=''; return; }
+  const kt=keptTotalFrames(), fps=effFps();
+  const tot=vidIsFull()?(S.total||kt):kt;
+  const vf=Math.round((v.currentTime||0)*fps);
+  el.textContent='帧(视频) '+vf+'/'+tot+' · t '+v.currentTime.toFixed(2)+'s/'+v.duration.toFixed(2)+'s · fps '+fps.toFixed(2)+'(meta '+Number(S.fps||0).toFixed(2)+') · 段 '+((S.segments&&S.segments.length)||0);
+}
+setInterval(updateVidHud,100);
+function timeOf(f){ return S.fps>0 ? f/S.fps : 0; }
+function fmtT(s){ return (Math.round(s*100)/100).toFixed(2)+'s'; }
+/* 裁剪后帧空间映射：标注帧号是【原始帧空间】，视频是裁剪后的（只含 valid_segment 并集）。
+   keptTotalFrames()=保留集总帧数；origToVidFrame(f)=f 在裁剪视频里的 0-based 帧号（f 之前被保留的帧数）。
+   未裁剪 ep（无 valid_segment）→ keptTotal=S.total，映射恒等，行为与旧版一致。 */
+function keptTotalFrames(){
+  if(!S.segments || !S.segments.length) return S.total || 0;
+  let n=0;
+  for(const s of S.segments){ const a=Math.min(s.startFrame,s.endFrame), b=Math.max(s.startFrame,s.endFrame); n += Math.max(0, b-a+1); }
+  return n;
+}
+function origToVidFrame(f){
+  f=+f||0; const segs=S.segments||[];
+  if(vidIsFull()) return Math.min(Math.max(0,f-1), (S.total||0)-1);
+  if(!segs.length) return Math.min(Math.max(0,f-1), (S.total||0)-1);
+  let n=0;
+  for(const s of segs){
+    const a=Math.min(s.startFrame,s.endFrame), b=Math.max(s.startFrame,s.endFrame);
+    if(f<=a) continue;
+    n += Math.max(0, Math.min(f-1, b) - a + 1);
+  }
+  return n;
+}
+function vidTimeOfFrame(f){
+  const v=$('video');
+  const fps=effFps();
+  if(v && v.duration>0 && fps>0){ return (origToVidFrame(f)) / fps; }
+  return (S.fps>0 ? f/S.fps : 0);
+}
+/* 帧终点时间：用于"播到 endFrame 自动暂停"的停止边界（含 endFrame 这一帧） */
+function vidTimeEnd(f){
+  const v=$('video');
+  const fps=effFps();
+  if(v && v.duration>0 && fps>0){ return (origToVidFrame(f)+1) / fps; }
+  return (S.fps>0 ? (f+1)/S.fps : 0);
+}
+function pctVid(f){ const kt=keptTotalFrames(); return kt>0 ? (origToVidFrame(f)/kt*100) : 0; }
+/* 竖线定位：与播放头（prog.value = currentTime/duration）同一时间基准，避免差约 1 帧比例导致错位 */
+function timePct(f){
+  const v = $('video');
+  const kt = keptTotalFrames();
+  if(v && v.duration > 0 && kt > 0) return vidTimeOfFrame(f) / v.duration * 100;  // 复用 vidTimeOfFrame，与 seek/播放头严格对齐
+  return pctVid(f);  // 无视频回退：纯帧比例
+}
+function updateEpMetaTrimmed(){
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  const v=$('video');
+  const kt=keptTotalFrames();
+  const dur=(v && v.duration) ? v.duration : (ep.camera_duration_s||0);
+  const fps=(v && v.duration>0 && kt>0) ? kt/v.duration : S.fps;
+  const orig=ep.camera_num_frames||0;
+  const trimmed=(kt>0 && kt!==orig);
+  $('epMeta').textContent = ep.episode_id+' · '+(ep.collection_type_zh||'-')+
+    ' · '+kt+'帧'+(trimmed?'（裁剪后）':'')+' · '+dur.toFixed(2)+'s · fps≈'+fps.toFixed(2)+
+    ' · 已标注：'+(ep.label||'无');
+}
+
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({credentials:'same-origin'}, opts||{}));
+  if(r.status===401){ $('loginCard').style.display='block'; throw new Error('not_logged_in'); }
+  return r;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   文档 / 回合
+   ───────────────────────────────────────────────────────────── */
+async function loadDocs(){
+  const r = await api('/api/documents');
+  const d = await r.json();
+  const list = d.documents || d.docs || [];
+  // 支持 ?doc_id= 直达
+  const q = new URLSearchParams(location.search).get('doc_id');
+  if(q && list.some(x=>(x.doc_id||x.id)===q)){ await selectDoc(q); }
+  else if(!q){ sb('未指定文档，请从首页文档列表「进入标注」跳转，或 URL 加 ?doc_id=...','info'); }
+}
+
+async function prewarmDoc(){
+  // 文档打开即预热：把整文档按 dashboard 顺序入队 worker 后台编译，避免"只点了首尾、中间没编"的乱序观感
+  if(!S.docId) return;
+  try{
+    const r = await fetch('/api/documents/'+encodeURIComponent(S.docId)+'/prewarm_videos', {method:'POST'});
+    const d = await r.json().catch(()=>({}));
+    if(d.ok && d.enqueued>0){ sb('已加入后台编译队列：'+d.enqueued+' 条（按文档顺序，无需逐条点开）','ok'); }
+  }catch(e){ /* 静默：预热失败不应打断标注 */ }
+}
+
+async function selectDoc(docId){
+  S.docId = docId;
+  $('docBadge').textContent = docId;
+  $('btnExit').style.display='';          // 选中文档后显示「退出」按钮
+  $('filterCard').style.display='block';   // 选中文档后显示回合筛选条
+  $('btnPrewarm').style.display='';        // 选中文档后显示「编译本文档全部视频」按钮
+  prewarmDoc();  // 打开即预热（fire-and-forget）
+  // 进入方式：view=readonly → 纯只读；其余（view=edit / 直接打开 URL / 书签 / 恢复标签页）→ 进文档先问后端。
+  // 关键修复：不再依赖 URL 上的 ?assign=1 判断协作模式——
+  // 书签/恢复标签页/直输 URL 不带该参数会被独占锁挡死成「被用户编辑中」。
+  // 改为进文档先查 /my-assignment：若本人在该文档有协作段 → 走 /claim 认领；
+  // 否则 → 走 /lock 抢独占锁。两种模式互斥且各只占其一，逻辑自洽。
+  // 之前这里无条件调 /select，它会把 session 强制标成 view_only=True，
+  // 导致「保留→否」提交标注时 403 view_only_cannot_annotate，标注进不了库、清理页看不到该文档。
+  const q = new URLSearchParams(location.search);
+  const view = q.get('view') || 'edit';
+  const id = encodeURIComponent(docId);
+  let locked = false;
+  $('btnTakeover').style.display='none';   // 每次选文档先复位接管按钮
+  if(view !== 'readonly'){
+    // 进文档先问后端「我有没有被分到协作段」，据此决定走协作认领还是独占锁
+    let hasTask = false;
+    try{
+      const ai = await api('/api/documents/'+id+'/my-assignment');
+      const ad = await ai.json().catch(()=>({}));
+      hasTask = !!(ai.ok && ad.has_assignment);
+    }catch(e){ hasTask = false; }
+    if(hasTask){
+      // 协作模式：幂等认领自己的段（后端 already_claimed 会把 view_only 置回 False 并恢复 current_doc_id）
+      const cr = await api('/api/documents/'+id+'/claim', {method:'POST',
+        headers:{'Content-Type':'application/json'}, body:'{}'});
+      const cd = await cr.json().catch(()=>({}));
+      if(cr.ok && cd.ok){
+        locked = true;
+        sb('已认领协作段（段 '+((+cd.my_slot||0)+1)+'），可正常标注','ok');
+      } else {
+        const reason = String(cd.error || cd.status || ('HTTP '+cr.status));
+        sb('协作认领失败（'+reason+'），本页为只读模式','err');
+        $('btnTakeover').style.display='';
+      }
+    } else {
+      // 独占模式：抢编辑锁
+      const lr = await api('/api/documents/'+id+'/lock', {method:'POST'});
+      const ld = await lr.json().catch(()=>({}));
+      if(lr.ok && ld.ok){ locked = true; }
+      else{
+        const reason = String(ld.status || ld.error || ('HTTP '+lr.status));
+        if(reason.startsWith('locked_by:'))
+          sb('文档正被「'+reason.slice(10)+'」编辑锁定，本页为只读模式。可点右上「管理员接管（强制解锁）」抢回编辑权','err');
+        else
+          sb('未取得编辑锁（'+reason+'），本页为只读模式','err');
+        $('btnTakeover').style.display='';   // 只读僵局 → 显示管理员接管按钮
+      }
+    }
+  }
+  if(!locked){
+    // 只读兜底：仍要 select 以设置 current_doc_id（episodes/视频等接口依赖）
+    const r = await api('/api/documents/'+id+'/select', {method:'POST'});
+    if(!r.ok){ const e=await r.json().catch(()=>({})); sb('选中文档失败：'+(e.error||r.status),'err'); return; }
+  }
+  renderCollabPanel();   // C) 进入文档即刷新右上角协作分配浮层
+  await loadEpisodes();
+}
+
+/* 「退出」：按当前模式依次释放——协作段(/release-slot，未领段时 409 忽略) →
+   编辑锁(/release，锁被别人持有时 403 忽略) → 只读本无占用，直接返回。
+   两个请求都允许失败（各模式只占其中一种），最后统一回文档列表。 */
+$('btnExit').addEventListener('click',async()=>{
+  if(!confirm('退出当前模式（编辑/协作/只读）并返回文档列表？')) return;
+  // 2026-10-12：跳转前先补一次心跳——回到首页的 /api/documents 会触发 cleanup_stale，
+  // 若此时 last_seen 已超 EDIT_IDLE_TIMEOUT 会把本会话删掉，/api/me 随即 401 掉登录页。
+  try{ await api('/api/heartbeat',{method:'POST'}); }catch(e){}
+  const id = S.docId ? encodeURIComponent(S.docId) : '';
+  try{ if(id) await api('/api/documents/'+id+'/release-slot',{method:'POST'}); }catch(e){}
+  try{ if(id) await api('/api/documents/'+id+'/release',{method:'POST'}); }catch(e){}
+  location.href='/';
+});
+
+/* 管理员接管：强制解锁被占/僵死的编辑锁 → 立即重新抢锁 → 整页重载进入编辑模式 */
+$('btnTakeover').addEventListener('click',async()=>{
+  if(!S.docId) return;
+  const id=encodeURIComponent(S.docId);
+  try{
+    const r=await api('/api/documents/'+id+'/admin-unlock',{method:'POST'});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){ sb('接管失败：'+(d.error||('HTTP '+r.status))+'（需管理员账号登录本页）','err'); return; }
+    sb('已强制解锁'+(d.prev_holder?('（原持锁：'+d.prev_holder+'）'):'')+'，正在重新抢锁…','ok');
+    const lr=await api('/api/documents/'+id+'/lock',{method:'POST'});
+    const ld=await lr.json().catch(()=>({}));
+    if(lr.ok&&ld.ok){ location.reload(); }
+    else sb('重新抢锁失败：'+(ld.status||ld.error||('HTTP '+lr.status)),'err');
+  }catch(e){ sb('接管异常：'+e.message,'err'); }
+});
+
+async function loadEpisodes(){
+  const r = await api('/api/episodes?start=1970-01-01T00:00&end=2099-12-31T23:59');
+  const d = await r.json();
+  S.allEpisodes = d.episodes || [];   // 全量，筛选在客户端做（每文档回合数少，即时生效）
+  S.kfSet = new Set();                // 已导出片段 JSON 的 episode 集合（「已记录片段」筛选依据）
+  try{
+    const kr = await api('/api/frame/exported-list?doc_id='+encodeURIComponent(S.docId));
+    const kd = await kr.json();
+    if(kd.ok && Array.isArray(kd.episodes)) S.kfSet = new Set(kd.episodes);
+  }catch(e){}
+  buildFilterOptions();
+  applyFilters();
+  updateEndAssign();   // 管理员 + 存在协作任务 → 显示「结束协作」按钮
+  renderCollabPanel(); // C) 右上角浮层显示协作分配
+}
+
+/* 「结束协作」：仅管理员可见（/my-assignment 的 is_admin 来自后端 ADMIN_ACCOUNTS）。
+   点击后清除该文档协作任务（所有人回到独占标注模式），随即抢回编辑锁并整页刷新。 */
+async function updateEndAssign(){
+  const btn=$('btnEndAssign');
+  btn.style.display='none';
+  if(!S.docId) return;
+  try{
+    const r=await api('/api/documents/'+encodeURIComponent(S.docId)+'/my-assignment');
+    const d=await r.json();
+    if(d.ok && d.has_assignment && d.is_admin) btn.style.display='';
+  }catch(e){}
+}
+$('btnEndAssign').addEventListener('click',async()=>{
+  if(!S.docId) return;
+  if(!confirm('确定结束「'+S.docId+'」的协作分配？所有段将清除，所有人回到独占标注模式。')) return;
+  try{
+    const r=await api('/api/documents/'+encodeURIComponent(S.docId)+'/end-assignment',{method:'POST'});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){ sb('结束协作失败：'+(d.error||('HTTP '+r.status)),'err'); return; }
+    sb('已结束协作分配，正在抢回编辑锁…','ok');
+    const lr=await api('/api/documents/'+encodeURIComponent(S.docId)+'/lock',{method:'POST'});
+    if(lr.ok){ location.reload(); }
+    else sb('已结束协作，但抢锁失败，请刷新页面重试','err');
+  }catch(e){ sb('结束协作异常：'+e.message,'err'); }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   回合筛选（复刻 8000 站点筛选条）
+   ───────────────────────────────────────────────────────────── */
+function fillSelect(sel, items){
+  const cur = sel.value;
+  sel.innerHTML = items.map(o=>'<option value="'+esc(o.v)+'">'+esc(o.t)+'</option>').join('');
+  if([...sel.options].some(o=>o.value===cur)) sel.value = cur;   // 保留原选中项
+}
+function buildFilterOptions(){
+  const types=[], seenT={}; const machines={}, collectors={};
+  S.allEpisodes.forEach(ep=>{
+    const tv=ep.collection_type||'', tt=ep.collection_type_zh||tv;
+    if(tv && !seenT[tv]){ seenT[tv]=1; types.push({v:tv, t:tt+(tt!==tv?('（'+tv+'）'):'')}); }
+    const m=String(ep.device_id||'').trim(); if(m) machines[m]=1;
+    const c=String(ep.collector||'').trim(); if(c) collectors[c]=1;
+  });
+  fillSelect($('fType'), [{v:'',t:'全部类型'}, ...types]);
+  fillSelect($('fLabel'), [{v:'',t:'全部标注'},{v:'seg',t:'已记录片段'},{v:'fail',t:'无可用片段'},{v:'none',t:'未判定'}]);
+  fillSelect($('fMachine'), [{v:'',t:'全部机器'}, ...Object.keys(machines).sort().map(v=>({v,t:v}))]);
+  fillSelect($('fCollector'), [{v:'',t:'全部采集员'}, ...Object.keys(collectors).sort().map(v=>({v,t:v}))]);
+}
+/* 协作分配浮层：固定右上角显示各 slot 认领人；未认领显示「未领取」 */
+async function renderCollabPanel(){
+  const p=$('collabPanel');
+  if(!p || !S.docId){ if(p) p.style.display='none'; return; }
+  try{
+    const r=await api('/api/documents/'+encodeURIComponent(S.docId)+'/my-assignment');
+    const d=await r.json();
+    if(!d.ok || !d.has_assignment){ p.style.display='none'; return; }
+    $('collabDoc').textContent=S.docId;
+    $('collabSlots').innerHTML=(d.slots||[]).map(s=>{
+      const who=s.claimed_name ? s.claimed_name+'（'+(s.is_mine?'我':'他人')+'）' : '未领取';
+      return '<div>段 '+(s.index+1)+' · '+s.count+' 回合：'+who+'</div>';
+    }).join('');
+    p.style.display='block';
+    if(!window.__collabPoll){ window.__collabPoll=setInterval(renderCollabPanel, 15000); } // 跨用户认领状态轻量轮询
+  }catch(e){ p.style.display='none'; }
+}
+
+function applyFilters(){
+  const from=$('fFrom').value, to=$('fTo').value;
+  const ty=$('fType').value, lb=$('fLabel').value, ma=$('fMachine').value, co=$('fCollector').value;
+  const free=($('fFree').value||'').trim().toLowerCase();
+  const t0=from?new Date(from).getTime():-Infinity;
+  const t1=to?new Date(to).getTime()+59000:Infinity;   // 到 xx:xx 含该分钟内整分钟
+  S.episodes=S.allEpisodes.filter(ep=>{
+    const st=ep.start_time?new Date(ep.start_time).getTime():NaN;
+    if(isNaN(st) || st<t0 || st>t1) return false;
+    if(ty && ep.collection_type!==ty) return false;
+    /* 标注三分类（业务语义）：
+       已记录片段 = 服务器 Keyframes 下有该 episode 的导出 JSON（且未判不合格）；
+       无可用片段 = 判不合格、进清理不合格文档区（label=fail）；
+       未判定    = 两者之外、还没质检的 */
+    if(lb==='seg'){ if(!S.kfSet.has(ep.episode_id) || ep.label==='fail') return false; }
+    else if(lb==='fail'){ if(ep.label!=='fail') return false; }
+    else if(lb==='none'){ if(ep.label==='fail' || S.kfSet.has(ep.episode_id)) return false; }
+    if(ma && String(ep.device_id||'').trim()!==ma) return false;
+    if(co && String(ep.collector||'').trim()!==co) return false;
+    if(free){
+      const hay=[ep.note,ep.start_time,ep.collection_type_zh,ep.collection_type,
+                 ep.device_id,ep.collector,ep.episode_id]
+        .map(x=>String(x||'').toLowerCase()).join('\n');
+      if(!hay.includes(free)) return false;
+    }
+    return true;
+  });
+  S.page=1; S.idx=-1;
+  renderPager();
+  if(S.episodes.length){
+    openEpisode(0);
+    sb('筛选出 '+S.episodes.length+' / '+S.allEpisodes.length+' 个回合','ok');
+  }else{
+    $('viewer').classList.remove('show');
+    $('jointCard').style.display='none';
+    sb('没有符合筛选条件的回合（共 '+S.allEpisodes.length+' 个）','info');
+  }
+}
+$('fSearch').addEventListener('click',applyFilters);
+$('fFree').addEventListener('keydown',e=>{ if(e.key==='Enter') applyFilters(); });
+['fType','fLabel','fMachine','fCollector','fFrom','fTo'].forEach(id=>{
+  $(id).addEventListener('change',applyFilters);
+});
+
+/* ─────────────────────────────────────────────────────────────
+   分页
+   ───────────────────────────────────────────────────────────── */
+function renderPager(){
+  const total = Math.max(1, S.episodes.length || 1);
+  const cur = Math.min(S.page, total);
+  $('pgInfo').textContent = '第 '+cur+' / '+total+' 页（共 '+S.episodes.length+' 条回合，每页 1 回合）';
+  $('pgPrev').disabled = cur <= 1;
+  $('pgNext').disabled = cur >= total;
+  $('pgInput').value = cur;
+  $('pgInput').max = total;
+  $('pgStrip').innerHTML = buildPageStrip(cur, total);
+  document.querySelectorAll('#pgStrip button').forEach(b=>{
+    b.addEventListener('click',()=> goPage(+b.dataset.p));
+  });
+}
+
+function buildPageStrip(cur, total){
+  if(total <= 0) return '';
+  const pages = [];
+  const add = p => { if(p>=1 && p<=total && !pages.includes(p)) pages.push(p); };
+  add(1); add(total);
+  for(let p=cur-2; p<=cur+2; p++) add(p);
+  pages.sort((a,b)=>a-b);
+  let html = '';
+  let last = 0;
+  pages.forEach(p=>{
+    if(p - last > 1) html += '<span class="pg-ellipsis">…</span>';
+    html += '<button class="'+(p===cur?'pg-cur':'')+'" data-p="'+p+'">'+p+'</button>';
+    last = p;
+  });
+  return html;
+}
+
+function goPage(p){
+  const total = S.episodes.length;
+  if(total <= 0) return;
+  if(p < 1) p = 1;
+  if(p > total) p = total;
+  S.page = p;
+  openEpisode(p - 1);
+}
+
+$('pgPrev').addEventListener('click',()=> goPage(S.page - 1));
+$('pgNext').addEventListener('click',()=> goPage(S.page + 1));
+$('pgInput').addEventListener('change',()=>{
+  const v = parseInt($('pgInput').value, 10);
+  if(!isNaN(v)) goPage(v);
+});
+
+/* ─────────────────────────────────────────────────────────────
+   打开回合 + 视频
+   ───────────────────────────────────────────────────────────── */
+let pollTimer=null, pollN=0;
+async function openEpisode(i){
+  S.idx=i; S.page=i+1; renderPager(); resetSegments();
+  const ep=S.episodes[i];
+  S.total = ep.camera_num_frames || 0;
+  S.fps = (ep.camera_duration_s>0 && ep.camera_num_frames>0)
+        ? ep.camera_num_frames/ep.camera_duration_s : 30;
+  S.hasFrames = S.total>0;
+  S.playSeg=-1; S.playRangeIdx=-1; hideSegOverlay();
+  $('viewer').classList.add('show');
+  $('epMeta').textContent = ep.episode_id+' · '+(ep.collection_type_zh||'-')+
+    ' · '+S.total+'帧 · '+(ep.camera_duration_s||0).toFixed(2)+'s · fps≈'+S.fps.toFixed(2)+
+    ' · 已标注：'+(ep.label||'无');
+  $('jointCard').style.display='block';
+  /* 2026-10-12：三者并行发起，不再串行等待。
+     原写法先 await 视频探测（服务端首次拉流可能触发 SMB 拷贝/编码，常达数秒），
+     才轮到已导出片段还原和关节折线图 → 表现为「跳页后折线图 5 秒才出来」。
+     三件事都只依赖 ep、互不相依，并行后谁先回谁先渲染（图表不再被视频拖住）。 */
+  await Promise.all([loadVideo(ep), loadExported(ep), loadJointCharts(ep)]);
+}
+
+/* 重开已导出回合：从服务器 Keyframes/<doc>/<ep>.json 还原片段。
+   ranges 里的 start/end 是帧号，按 fps 换算成播放时刻。
+   fps 校正（C-1 重做）：优先用 d.data.fps（前端按真实 video.duration 反推 =
+   total_frames/video.duration），修正相机时间戳异常（跨度 66.7h）导致的失真 fps；
+   旧文件无 fps、仅带 keyframe+keyframe_time 时回退原反推逻辑（向后兼容）。 */
+async function loadExported(ep){
+  try{
+    /* 快路径（2026-10-12）：S.kfSet 已含全量已导出集合（载入文档时
+       /api/frame/exported-list 取一次，导出后实时 add）。不在集合 → 后端必须
+       扫全 Keyframes 目录才能断定未导出（SMB 上 698 回合实测 6~7 秒）→
+       本地直接判定未导出，不发请求。集合为空时不短路（exported-list
+       加载失败的兜底，保持旧行为）。 */
+    if(S.kfSet && S.kfSet.size && !S.kfSet.has(ep.episode_id)) return false;
+    const r=await api('/api/frame/exported?doc_id='+encodeURIComponent(S.docId)+
+                      '&episode_id='+encodeURIComponent(ep.episode_id));
+    const d=await r.json();
+    if(!d.ok || !d.exported || !d.data) return false;
+    /* C3 格式（2026-09-17）：标注段在 d.data.label[]，主题段在顶层 start/end/theme；
+       兼容旧格式 d.data.ranges（平铺或带 sub_ranges 嵌套）。 */
+    const flat=[];
+    /* 帧基还原：C4 导出为 0-based（frame_base:0）→ 内部统一 1-based（+1）；
+       旧文件无 frame_base 字段视为 1-based（+0），新旧都能正确还原 */
+    const base=(d.data.frame_base===0)?1:0;
+    if(Array.isArray(d.data.valid_segment)){
+      /* C4：有效片段区 = valid_segment[]；label[] 是划定范围，下面单独还原成 S.ranges */
+      (d.data.valid_segment||[]).forEach(x=>flat.push({start:(+x.start||0)+base, end:(+x.end||0)+base, label:'', theme:''}));
+    }else if(Array.isArray(d.data.label)){
+      (d.data.label||[]).forEach(x=>flat.push({start:(+x.start||0)+base, end:(+x.end||0)+base, label:x.description||''}));
+      if(d.data.theme){
+        flat.push({start:(+d.data.start||0)+base, end:(+d.data.end||0)+base, label:'', theme:d.data.theme});
+      }
+    }else{
+      const rs=Array.isArray(d.data.ranges)?d.data.ranges:[];
+      if(!rs.length) return false;
+      /* 兼容旧嵌套文件：某项带非空 sub_ranges 时只取其子片段（丢弃父段包装），
+         避免父段被当成「片段1」多出一张重叠卡片。 */
+      rs.forEach(top=>{
+        if(Array.isArray(top.sub_ranges) && top.sub_ranges.length)
+          top.sub_ranges.forEach(x=>flat.push(x));
+        else flat.push(top);
+      });
+    }
+    if(!flat.length) return false;
+    // fps calibration (C-1 redo): prefer stored d.data.fps (real video.duration derived);
+    // fall back to keyframe/keyframe_time only for legacy files that lack fps.
+    let fps=S.fps;
+    const stored=+(d.data.fps||0);
+    if(stored>0.1 && stored<2000){ fps=stored; }
+    else{
+      const kf=+d.data.keyframe||0, kt=+(d.data.keyframe_time||0);
+      if(kf>0 && kt>0){
+        const f2=kf/kt;
+        if(f2>0.5) fps=f2;
+      }
+    }
+    const tOf=f=> fps>0 ? f/fps : 0;
+    S.segments=flat.map(x=>{
+      const sf=+x.start||0, ef=+x.end||0;
+      return {startFrame:sf, endFrame:ef, startT:tOf(sf), endT:tOf(ef),
+              label:x.label||'', theme:x.theme||''};
+    }).sort((a,b)=>a.startFrame-b.startFrame);   // 按起始帧排序，主题段归位到时间轴
+    /* C4：还原划定范围 label[] → S.ranges，按起点帧落在哪个有效片段内挂到该片段下一级 */
+    if(Array.isArray(d.data.valid_segment)){
+      S.ranges=(d.data.label||[]).map((x,i)=>{
+        const sf=(+x.start||0)+base, ef=(+x.end||0)+base;
+        let segIdx=S.segments.findIndex(s=>sf>=s.startFrame&&sf<=s.endFrame);
+        if(segIdx<0) segIdx=0;
+        return {segIndex:segIdx, startFrame:sf, endFrame:ef, startT:tOf(sf), endT:tOf(ef),
+                desc:x.description||''};   // description 字段=框内标签（旧文件里的自动名会显示为标签）
+      });
+      S.rangeSeq=S.ranges.length; S.selRange=-1; S.rangeDraw=null;
+      if(d.data.theme && S.segments.length) S.segments[0].theme=d.data.theme;   // 主题挂回第一个有效片段显示
+    }
+    /* fps 校正说明：新文件已无 keyframe/keyframe_time，只能用 S.fps；
+       旧文件若仍带 keyframe + keyframe_time，则用其反推真实 fps
+       （相机时间戳异常时 fps 会失真，不校正片段会对不上视频） */
+
+    S.selSeg=0; S.phase='labeling'; S.segPhase='recorded'; S.exported=true;
+    renderClip();
+    $('btnInject').disabled=false;   // 可重新注入标签
+    $('btnRange').disabled=false;    // 已导出回合进入 labeling，可直接划定范围
+    $('btnExport').disabled=false;   // 可覆盖导出
+    $('btnTruncate').disabled=false;
+    sb('已从服务器载入本回合已导出的 '+S.segments.length+' 个片段'+
+       '：点片段卡片自动播放该区间，播放时视频顶部显示该片段标签','ok');
+    return true;
+  }catch(e){ return false; }
+}
+
+function videoUrl(ep){
+  const cid = encodeURIComponent(ep.collection_id || S.docId);
+  const eid = encodeURIComponent(ep.episode_id);
+  return '/api/video/'+cid+'/'+eid+'/merged?doc='+encodeURIComponent(S.docId);
+}
+
+async function loadVideo(ep){
+  const v=$('video'), ph=$('vph');
+  if(flipState===2) applyFlip(); else resetFlip();   // 固定倒转跨集常驻；其余切集回到正常
+  v.removeAttribute('src'); v.load(); ph.style.display='flex';
+  $('prog').style.display='none';
+  S.playSeg=-1; hideSegOverlay();
+  if(pollTimer){ clearTimeout(pollTimer); pollTimer=null; }
+  pollN=0;
+  const url = videoUrl(ep);
+  await probe(url);
+}
+
+async function probe(url){
+  const ph=$('vph'), v=$('video');
+  let st=0;
+  try{
+    const r=await fetch(url,{headers:{Range:'bytes=0-1'},credentials:'same-origin'});
+    st=r.status;
+  }catch(e){ st=0; }
+  if(st===200||st===206){
+    ph.style.display='none'; v.src=url;
+    try{ v.currentTime=0; }catch(e){}
+    $('prog').value=0; $('prog').style.display='block';
+    S.hasFrames=true;
+    $('btnTruncate').disabled=false;
+  }else if(st===202){
+    S.hasFrames=false;
+    ph.innerHTML='该 episode 正在后台编码，请稍候自动刷新…（'+(++pollN)+'/40）';
+    if(pollN<40){ pollTimer=setTimeout(()=>probe(url),4000); }
+    else { ph.innerHTML='编码超时，请稍后手动重试'; }
+  }else if(st===404){
+    S.hasFrames=false;
+    ph.innerHTML='该 episode 无相机录像';
+    $('btnTruncate').disabled=false;
+  }else{
+    S.hasFrames=false;
+    ph.innerHTML='视频载入失败（HTTP '+st+'）';
+    $('btnTruncate').disabled=true;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   播放器 → 时间/帧
+   ───────────────────────────────────────────────────────────── */
+$('video').addEventListener('timeupdate',()=>{
+  const v=$('video');
+  if(v.duration) $('prog').value=Math.round(v.currentTime/v.duration*1000);
+  /* 片段自动播放：走到片段结束时刻即暂停（拖进度条手动 seek 时会被置 -1） */
+  if(S.playSeg>=0){
+    const s=S.segments[S.playSeg];
+    if(!s){ S.playSeg=-1; }
+    else{
+      const a=vidTimeOfFrame(s.startFrame), b=vidTimeEnd(s.endFrame);
+      if(b>a && v.currentTime>=b-0.02){ v.pause(); try{ v.currentTime=b; }catch(e){} S.playSeg=-1; }
+    }
+  }
+  /* 划定范围(description)自动播放：同片段逻辑，到终点暂停 */
+  if(S.playRangeIdx>=0){
+    const r=S.ranges[S.playRangeIdx];
+    if(!r){ S.playRangeIdx=-1; }
+    else{
+      const a=vidTimeOfFrame(r.startFrame), b=vidTimeEnd(r.endFrame);
+      if(b>a && v.currentTime>=b-0.02){ v.pause(); try{ v.currentTime=b; }catch(e){} S.playRangeIdx=-1; }
+    }
+  }
+  updateSegOverlay();
+  updateCursorFromVideo();
+  floatState.list.forEach(floatPositionCursor);
+});
+/* prog.max 固定为 1000（千分比刻度），不再按 duration 覆盖 —— 曾因此导致白条与播放进度错位 */
+$('prog').addEventListener('input',e=>{
+  const v=$('video');
+  S.playSeg=-1; S.playRangeIdx=-1;   // 手动拖动 = 取消片段/范围自动播放
+  if(v.duration) v.currentTime = (e.target.value/1000) * v.duration;  // 千分比 → 秒
+});
+$('video').addEventListener('loadedmetadata', updateEpMetaTrimmed);
+// 视频 180° 倒转开关（相机安装方向导致画面上下颠倒时还原）
+// 浏览器机制：原生控制条绑定在 <video> 元素上，凡涉及上下翻转（rotate/scaleY）必从底部甩到顶部且颠倒，
+// 无干净跨浏览器 CSS 可推回底部（SO #75725367 仅水平镜像可抵消）。故【仅翻转态】隐藏原生控制条，
+// 改用底部自制控制条（播放/暂停 + 音量 + 全屏，来自 #flipCtrl）+ 原有白色进度条 #prog 拖拽定位；
+// 正常态完全不动原生控制条，尊重“不要弄没控件”。
+const _fcSync=()=>{ const p=$('fcPlay'); if(p) p.textContent = $('video').paused ? '▶' : '⏸'; };
+let flipState=0;
+// 翻转三态：0 正常 / 1 已倒转(仅本集，切集复原) / 2 固定倒转(整批常驻，切集保持)。
+function resetFlip(){
+  flipState=0;
+  const v=$('video'), b=$('btnFlip');
+  if(!v||!b) return;
+  v.classList.remove('flipped');
+  v.controls=true;
+  $('flipCtrl').classList.remove('show');
+  b.classList.remove('on','pinned');
+  b.textContent='⇅ 倒转';
+}
+function applyFlip(){
+  const v=$('video'), b=$('btnFlip');
+  v.classList.add('flipped');
+  v.controls=false;
+  $('flipCtrl').classList.add('show');
+  b.classList.add('on');
+  b.classList.toggle('pinned', flipState===2);
+  b.textContent = flipState===2 ? '⇅ 固定倒转' : '⇅ 已倒转';
+  _fcSync();
+}
+$('btnFlip').addEventListener('click', ()=>{
+  flipState = (flipState+1) % 3;
+  if(flipState===0) resetFlip(); else applyFlip();
+});
+$('fcPlay').addEventListener('click', ()=>{ const v=$('video'); if(v.paused) v.play().catch(()=>{}); else v.pause(); });
+// 音量按钮：真正一键静音/取消静音（标题即此意）；同时展开/收起音量条供微调
+$('fcVol').addEventListener('click', ()=>{
+  const v=$('video'), pop=$('fcVolPop');
+  v.muted = !v.muted;
+  $('fcVol').textContent = v.muted ? '🔇' : '🔊';
+  pop.classList.toggle('show');
+  if(pop.classList.contains('show')) $('fcVolBar').value=Math.round(v.volume*100);
+});
+$('fcVolBar').addEventListener('input', e=>{ const v=$('video'); v.muted=false; v.volume=Math.max(0,Math.min(1,(+e.target.value)/100)); $('fcVol').textContent = v.volume>0?'🔊':'🔇'; });
+$('fcFs').addEventListener('click', ()=>{ const v=$('video'); if(!document.fullscreenElement){ if(v.requestFullscreen) v.requestFullscreen().catch(()=>{}); } else if(document.exitFullscreen){ document.exitFullscreen(); } });
+$('video').addEventListener('play', _fcSync); $('video').addEventListener('pause', _fcSync);
+// 翻转态（无原生控制条）点画面 = 播放/暂停
+$('video').addEventListener('click', ()=>{
+  const v=$('video');
+  if(v.controls) return;            // 有原生控制条时交给浏览器，不拦截
+  if(v.paused) v.play().catch(()=>{}); else v.pause();
+});
+
+/* ─────────────────────────────────────────────────────────────
+   片段标签浮层 + 片段自动播放
+   ───────────────────────────────────────────────────────────── */
+/* 返回播放时刻 t 落在哪个片段内（含端点），不在任何片段内返回 -1 */
+function segAt(t){
+  for(let i=0;i<S.segments.length;i++){
+    const s=S.segments[i];
+    const a=vidTimeOfFrame(s.startFrame), b=vidTimeEnd(s.endFrame);
+    if(t>=a-1e-6 && t<=b+1e-6) return i;
+  }
+  return -1;
+}
+/* 播放位置在某片段区间内且该片段已注入标签 → 视频顶部显示标签 */
+function updateSegOverlay(){
+  const v=$('video'), ov=$('segOverlay');
+  if(!ov) return;
+  if(!v || !v.duration || v.paused===undefined){ ov.classList.remove('show'); return; }
+  const i=segAt(v.currentTime);
+  const s=(i>=0)?S.segments[i]:null;
+  if(s && (s.label || s.theme)){ $('segOverlayTag').textContent = s.label || ('★ '+s.theme); ov.classList.add('show'); }
+  else ov.classList.remove('show');
+}
+function hideSegOverlay(){ const ov=$('segOverlay'); if(ov) ov.classList.remove('show'); }
+/* 点击片段卡片：从「截断开始」播到「截断结束」后自动暂停 */
+function playSegment(i){
+  const s=S.segments[i]; if(!s) return;
+  S.selSeg=i; S.playRangeIdx=-1; renderClip();
+  const v=$('video');
+  const a=vidTimeOfFrame(s.startFrame), b=vidTimeEnd(s.endFrame);
+  const go=()=>{
+    try{ v.currentTime=a; }catch(e){}
+    S.playSeg=i;
+    const p=v.play(); if(p&&p.catch) p.catch(()=>{});
+    updateSegOverlay();
+  };
+  if(v.readyState>=1) go();
+  else v.addEventListener('loadedmetadata',go,{once:true});
+  sb('▶ 播放片段 '+(i+1)+'：'+fmtT(a)+' → '+fmtT(b)+((s.label||s.theme)?' ｜ '+(s.label||('★ '+s.theme)):''),'info');
+}
+/* 点击 description 卡 → 从 startFrame 播放到 endFrame 自动暂停（与片段卡同机制） */
+function playRange(ri){
+  const r=S.ranges[ri]; if(!r) return;
+  S.selRange=ri; S.playSeg=-1; renderClip();
+  const v=$('video');
+  const a=vidTimeOfFrame(r.startFrame), b=vidTimeEnd(r.endFrame);
+  const go=()=>{
+    try{ v.currentTime=a; }catch(e){}
+    S.playRangeIdx=ri;
+    const p=v.play(); if(p&&p.catch) p.catch(()=>{});
+  };
+  if(v.readyState>=1) go();
+  else v.addEventListener('loadedmetadata',go,{once:true});
+  sb('▶ 播放 description'+(ri+1)+'：'+fmtT(a)+' → '+fmtT(b)+((r.desc)?' ｜ '+r.desc:''),'info');
+}
+/* 单击 description 卡 → 定位到 start 帧并暂停（不播放）；双击才走 playRange 播放 start→end */
+function seekRangeStart(ri){
+  const r=S.ranges[ri]; if(!r) return;
+  S.selRange=ri; S.playSeg=-1; S.playRangeIdx=-1;
+  document.querySelectorAll('#clipList .subseg').forEach(x=>x.classList.toggle('sel', +x.dataset.ri===ri));
+  const v=$('video');
+  const a=vidTimeOfFrame(r.startFrame);
+  const go=()=>{
+    try{ v.currentTime=a; }catch(e){}
+    try{ v.pause(); }catch(e){}
+  };
+  if(v.readyState>=1) go();
+  else v.addEventListener('loadedmetadata',go,{once:true});
+  sb('⏸ 定位到 description'+(ri+1)+' 起点：'+fmtT(a)+((r.desc)?' ｜ '+r.desc:''),'info');
+}
+/* 单击有效片段卡 → 定位到片段起点并暂停（不播放）；双击才走 playSegment 播放 start→end（与 description 同机制） */
+function seekSegmentStart(i){
+  const s=S.segments[i]; if(!s) return;
+  S.selSeg=i; S.playSeg=-1; S.playRangeIdx=-1;
+  document.querySelectorAll('#clipList .seg').forEach(x=>x.classList.toggle('sel', +x.dataset.i===i));
+  const v=$('video');
+  const a=vidTimeOfFrame(s.startFrame);
+  const go=()=>{
+    try{ v.currentTime=a; }catch(e){}
+    try{ v.pause(); }catch(e){}
+  };
+  if(v.readyState>=1) go();
+  else v.addEventListener('loadedmetadata',go,{once:true});
+  sb('⏸ 定位到片段 '+(i+1)+' 起点：'+fmtT(a)+((s.label||s.theme)?' ｜ '+(s.label||('★ '+s.theme)):''),'info');
+}
+
+/* 空格 = 播放/暂停；←/→ = 回合列表上一页/下一页（焦点在输入框/下拉/文本域时不触发；视频聚焦时 ←/→ 保留原生 seek） */
+document.addEventListener('keydown', e=>{
+  const t=e.target;
+  const typing = t && (t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+  if(e.key===' '){
+    if(typing) return;
+    const v=$('video'); if(!v || !v.src) return;
+    e.preventDefault();
+    if(v.paused){ const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
+    else { try{ v.pause(); }catch(err){} }
+    return;
+  }
+  if(e.key!=='ArrowLeft' && e.key!=='ArrowRight') return;
+  if(typing || (t && t.tagName==='VIDEO')) return;   // 输入框里方向键归光标；视频聚焦时方向键归原生快进快退
+  if(e.ctrlKey||e.altKey||e.metaKey) return;         // 不抢浏览器快捷键（如 Alt+← 后退）
+  e.preventDefault();
+  const btn = e.key==='ArrowLeft' ? $('pgPrev') : $('pgNext');
+  if(btn && !btn.disabled) btn.click();              // 边界页按钮 disabled，点了也无副作用
+});
+
+
+/* ─────────────────────────────────────────────────────────────
+   关节折线图（复刻 8000 dashboard）
+   ───────────────────────────────────────────────────────────── */
+const GROUP_COLORS = ['#2563eb','#16a34a','#d97706','#7c3aed','#0891b2','#db2777','#0d9488','#ca8a04'];
+const JOINT_COUNT = 25;
+const JOINT_NAMES = [
+  '底盘线速度','底盘角速度',
+  '左拇指','左食指','左中指','左无名指','左小指',
+  '右无名指','右食指','右中指','右拇指','右小指',
+  '左臂J1(肩偏航)','左臂J2(肩俯仰)','左臂J3(肘俯仰)','左臂J4(腕俯仰)','左臂J5(腕偏航)',
+  '右臂J1(肩偏航)','右臂J2(肩俯仰)','右臂J3(肘俯仰)','右臂J4(腕俯仰)','右臂J5(腕偏航)',
+  '头颈','膝','臀'
+];
+function jointLabel(key){
+  const i = parseInt(key.replace(/[^0-9]/g,''),10);
+  if(!isNaN(i) && JOINT_NAMES[i]) return JOINT_NAMES[i];
+  return 'J' + (isNaN(i) ? key : i);
+}
+function listJointColumns(data){
+  if(!data || !data.length) return [];
+  const keys = Object.keys(data[0]).filter(k => k !== 't');
+  // 2026-09-17 大D：右拇指/右无名指 只对换折线图（数据源），名字/卡位/颜色不动。
+  // ⚠️ 必须按关节号换源：keys 是字典序（j10 排在 j2 前），数组下标≠关节号，禁用下标换源。
+  const JOINT_SWAP = {7:10, 10:7};
+  return keys.slice(0, JOINT_COUNT).map((k, idx)=>{
+    const n = parseInt(k.replace(/[^0-9]/g,''),10);
+    const src = (JOINT_SWAP[n] !== undefined) ? JOINT_SWAP[n] : n;
+    const srcKey = keys.find(x => parseInt(x.replace(/[^0-9]/g,''),10) === src) || k;
+    return {key:srcKey, name: jointLabel(k), color: GROUP_COLORS[idx % GROUP_COLORS.length]};
+  });
+}
+function cssId(s){ return String(s).replace(/[^a-zA-Z0-9_-]/g,'_'); }
+
+// 光标竖线插件
+if(typeof Chart !== 'undefined'){
+  Chart.register({
+    id:'cursorLine',
+    afterDatasetsDraw(chart){
+      if(!chart.options.plugins || !chart.options.plugins.cursorLine) return;
+      if(!viewerState || viewerState.currentX === undefined) return;
+      const xAxis = chart.scales.x;
+      if(!xAxis) return;
+      const x = xAxis.getPixelForValue(viewerState.currentX);
+      if(isNaN(x)) return;
+      const {top, bottom} = chart.chartArea || {};
+      if(top===undefined || bottom===undefined) return;
+      const ctx = chart.ctx;
+      // 光标竖线已移除：改用折线上「与线宽一致的小圆点」标记当前帧
+    }
+  });
+}
+
+const _jointsCache = {};
+let viewerState = {charts:[], data:null, key:null, currentX:0};
+
+async function getEpisodeJoints(collectionId, episodeId){
+  const cacheKey = collectionId + '::' + episodeId;
+  if(_jointsCache[cacheKey]) return _jointsCache[cacheKey];
+  try{
+    const r = await fetch('/api/joints/'+encodeURIComponent(collectionId)+'/'+encodeURIComponent(episodeId), {cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if(d.joints && d.joints.length){ _jointsCache[cacheKey]=d.joints; return d.joints; }
+  }catch(e){ console.warn('关节数据加载失败', e); }
+  return null;
+}
+
+async function loadJointCharts(ep){
+  const key = (ep.collection_id || S.docId) + '::' + ep.episode_id;
+  clearJointCharts();
+  viewerState = {charts:[], data:null, key, currentX:0};
+  const grid = $('jcGrid');
+  grid.innerHTML = '<div class="empty">加载关节数据中…</div>';
+  const data = await getEpisodeJoints(ep.collection_id || S.docId, ep.episode_id);
+  if(viewerState.key !== key) return;
+  if(!data || !data.length){
+    clearFloatCharts();
+    grid.innerHTML = '<div class="empty">该回合关节数据缺失</div>';
+    return;
+  }
+  viewerState.data = data;
+  renderJointCharts(data, key);
+  renderFloatCharts(data);
+}
+
+function clearJointCharts(){
+  try{ if(viewerState.charts) viewerState.charts.forEach(c=>{try{c.chart.destroy();}catch(e){}}); }catch(e){}
+}
+
+function renderJointCharts(data, key){
+  const grid = $('jcGrid');
+  grid.innerHTML = '';
+  const cols = listJointColumns(data);
+  if(!cols.length){ grid.innerHTML='<div class="empty">该回合无关节列可绘</div>'; return; }
+  const charts = [];
+  cols.forEach(({key:k, color, name})=>{
+    try{
+      const cell = document.createElement('div'); cell.className='jc-cell';
+      const valSpanId = 'jcv-'+cssId(key)+'-'+cssId(k);
+      cell.innerHTML = '<div class="ctop"><span class="jname" title="'+esc(name)+'">'+esc(name)+'</span><span class="vals" id="'+valSpanId+'">—</span></div>'+
+        '<div class="cchart"><canvas></canvas></div>';
+      grid.appendChild(cell);
+      const ctx = cell.querySelector('canvas').getContext('2d');
+      const _vals = data.map(p => (p[k]===undefined ? null : +p[k])).filter(v => v !== null && !isNaN(v));
+      let _yMin, _yMax;
+      if(_vals.length){
+        const _lo = Math.min.apply(null, _vals), _hi = Math.max.apply(null, _vals);
+        const _pad = Math.max((_hi - _lo) * 0.15, Math.abs(_hi) * 0.05, 1e-6);
+        _yMin = _lo - _pad; _yMax = _hi + _pad;
+      }
+      const yScale = {ticks:{maxTicksLimit:3,font:{size:8},color:'#9aa'},grid:{color:'rgba(0,0,0,0.04)'}};
+      if(_yMin !== undefined){ yScale.suggestedMin = _yMin; yScale.suggestedMax = _yMax; }
+      const chart = new Chart(ctx,{
+        type:'line',
+        data:{datasets:[{label:name, data:data.map((p,i)=>({x:(p.t!==undefined?p.t:i), y:(p[k]===undefined?null:+p[k])})), borderColor:color, borderWidth:1.5, pointRadius:data.map(()=>0), pointHoverRadius:0, pointBackgroundColor:'#fff', pointBorderWidth:1.5, tension:0.35, fill:false}]},
+        options:{responsive:true,maintainAspectRatio:false,animation:false,
+          scales:{x:{type:'linear',ticks:{maxTicksLimit:5,font:{size:8},color:'#9aa',callback:v=>origFrameAt(v)},grid:{color:'rgba(0,0,0,0.04)'}}, y:yScale},
+          plugins:{legend:{display:false}, cursorLine:true}}
+      });
+      charts.push({chart, key:k});
+      const last = data[data.length-1];
+      const el = document.getElementById(valSpanId);
+      if(el){ const v=last[k]; el.textContent = (v===undefined?'—':(+v).toFixed(2)); }
+    }catch(e){ console.warn('单关节图表创建失败', k, e); }
+  });
+  viewerState.charts = charts;
+  updateCursorFromVideo();
+}
+
+function updateCursorFromVideo(){
+  const v = $('video');
+  const data = viewerState.data;
+  if(!data || !data.length || !v.duration) return;
+  // (b) 时间戳同源对齐：按「时间最近」而非「位置比例」选点（曲线 x 已是视频时间 t）
+  const tc = v.currentTime; let idx = 0, best = Infinity;
+  for(let i=0;i<data.length;i++){
+    const dt = (data[i].t!==undefined) ? Math.abs(data[i].t - tc) : Math.abs(i/data.length*v.duration - tc);
+    if(dt<best){ best=dt; idx=i; }
+  }
+  updateCursor(idx);
+}
+
+function updateCursor(idx){
+  if(!viewerState.charts || !viewerState.data) return;
+  const data = viewerState.data;
+  const pt = data[idx];
+  viewerState.currentX = (data[idx] && data[idx].t!==undefined) ? data[idx].t : idx;
+  viewerState.charts.forEach(({chart, key})=>{
+    chart.data.datasets.forEach(ds=>{
+      const radii = ds.data.map(()=>0);
+      if(idx >= 0 && idx < radii.length) radii[idx] = 2.5;
+      ds.pointRadius = radii;
+    });
+    chart.update('none');
+    const el = document.getElementById('jcv-'+cssId(viewerState.key)+'-'+cssId(key));
+    if(el && pt){ const v=pt[key]; el.textContent = (v===undefined?'—':(+v).toFixed(2)); }
+  });
+  /* 浮窗同步：与主图同一光标（红竖线由 cursorLine 插件按 viewerState.currentX 统一画） */
+  floatState.list.forEach(f=>{
+    if(!f.chart) return;
+    f.chart.data.datasets.forEach(ds=>{
+      const radii = ds.data.map(()=>0);
+      if(idx >= 0 && idx < radii.length) radii[idx] = 2.5;
+      ds.pointRadius = radii;
+    });
+    f.chart.update('none');
+    if(f.valEl && pt){
+      if(f.valInfo){ const vi=f.valInfo(idx); f.valEl.textContent = vi ? vi.disp : '—'; }
+      else { const fv=pt[f.key]; f.valEl.textContent = (fv===undefined?'—':(+fv).toFixed(2)); }
+    }
+    if(f.frameEl){
+      const v=$('video');
+      const sec=(data[idx] && data[idx].t!==undefined)?data[idx].t:((v&&v.duration>0)?(v.duration*idx/(data.length-1)):0);
+      f.frameEl.textContent='帧'+origFrameAt(sec)+' · '+sec.toFixed(2)+'s';   // 原始帧号，与视频HUD同源
+    }
+    floatPositionCursor(f);
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────
+   关节曲线浮窗（最多 3 个）：可拖动；曲线上透明圆点与视频双向同步
+   ───────────────────────────────────────────────────────────── */
+const floatState = {list:[], z:1200};
+
+function clearFloatCharts(){
+  floatState.list.forEach(f=>{
+    try{ f.chart.destroy(); }catch(e){}
+    try{ f.el.remove(); }catch(e){}
+  });
+  floatState.list = [];
+}
+
+/* 视频 → 浮窗曲线光标圆点（timeupdate/updateCursor 里调）。
+   圆点只能沿曲线移动：x=当前帧号的像素，y=该帧曲线值的像素（y 恒取曲线，拖动也不脱线）。 */
+function floatPositionCursor(f){
+  const d = viewerState.data, v = $('video');
+  if(!f || !f.chart || !f.cur || !d || !d.length) return;
+  if(!v || !v.duration || !f.chart.chartArea) return;
+  // (b) 时间最近选点 + x 轴已是视频时间 t → getPixelForValue(t)
+  let idx = 0, best = Infinity; const tc = v.currentTime;
+  for(let i=0;i<d.length;i++){
+    const dt = (d[i].t!==undefined) ? Math.abs(d[i].t - tc) : Math.abs(i/d.length*v.duration - tc);
+    if(dt<best){ best=dt; idx=i; }
+  }
+  const vi = f.valInfo ? f.valInfo(idx) : null;
+  const yv = vi ? vi.y : d[idx][f.key];
+  if(yv === undefined || yv === null || isNaN(+yv)) return;
+  f.cur.style.left = f.chart.scales.x.getPixelForValue((d[idx].t!==undefined?d[idx].t:idx)) + 'px';
+  f.cur.style.top  = f.chart.scales.y.getPixelForValue(+yv) + 'px';
+  f.cur.style.visibility = 'visible';
+}
+
+function makeFloatChart(col, idx, mixCols){
+  const data = viewerState.data;
+  if(!data || !data.length) return null;
+  /* mix 模式（2026-10-11 大D）：mixCols 为勾选的多条折线；
+     同类型（按名字含「速度」分 vel/pos 两类）共用原始纵坐标；混合类型各自归一化到 0~1（综合轴）。横坐标不变。 */
+  const _mcols = (mixCols && mixCols.length > 1) ? mixCols : null;
+  const _mixType = c => /速度/.test(c.name) ? 'vel' : 'pos';
+  let _normalize = false;
+  if(_mcols){
+    const ts = new Set(_mcols.map(_mixType));
+    _normalize = ts.size > 1;
+  }
+  const _normMap = {};
+  if(_normalize){
+    _mcols.forEach(c=>{
+      const vs = data.map(p=>(p[c.key]===undefined?null:+p[c.key])).filter(v=>v!==null&&!isNaN(v));
+      const lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
+      const rng = (hi - lo) || 1;
+      _normMap[c.key] = v => (v - lo) / rng;
+    });
+  }
+  const el = document.createElement('div');
+  el.className = 'float-win';
+  el.style.left = Math.max(10, window.innerWidth - 320) + 'px';
+  el.style.top  = (90 + idx * 28) + 'px';
+  el.style.zIndex = ++floatState.z;
+  el.innerHTML =
+    '<div class="fw-head"><span class="fw-dot"></span><span class="fw-name"></span>'+
+    '<span class="fw-frame">—</span><span class="fw-val">—</span><span class="fw-close" title="关闭浮窗">×</span></div>'+
+    '<div class="fw-chart"><canvas></canvas><div class="fw-cursor" title="拖动同步视频进度"></div></div>';
+  document.body.appendChild(el);
+  const _titleName = _mcols ? ('mix(' + _mcols.map(c=>c.name).join('+') + ')') : col.name;
+  el.querySelector('.fw-name').textContent = _titleName;
+  if(_normalize) el.title = 'mix 综合轴：各折线已归一化到 0~1';
+  el.querySelector('.fw-dot').style.background = _mcols ? _mcols[0].color : col.color;
+  const valEl = el.querySelector('.fw-val');
+  const frameEl = el.querySelector('.fw-frame');
+  const cur = el.querySelector('.fw-cursor');
+  cur.style.borderColor = col.color;
+  const _srcCols = _mcols || [col];
+  const _vals = [];
+  _srcCols.forEach(c=>{
+    data.forEach(p=>{
+      let v = (p[c.key]===undefined ? null : +p[c.key]);
+      if(v === null || isNaN(v)) return;
+      if(_normalize) v = _normMap[c.key](v);
+      _vals.push(v);
+    });
+  });
+  let _yMin, _yMax;
+  if(_vals.length){
+    const _lo = Math.min.apply(null, _vals), _hi = Math.max.apply(null, _vals);
+    const _pad = Math.max((_hi - _lo) * 0.15, Math.abs(_hi) * 0.05, 1e-6);
+    _yMin = _lo - _pad; _yMax = _hi + _pad;
+  }
+  const yScale = {ticks:{maxTicksLimit:3,font:{size:8},color:'#9aa'},grid:{color:'rgba(0,0,0,0.04)'}};
+  if(_yMin !== undefined){ yScale.suggestedMin = _yMin; yScale.suggestedMax = _yMax; }
+  const chart = new Chart(el.querySelector('canvas').getContext('2d'),{
+    type:'line',
+    data:{datasets:_srcCols.map(c=>{
+      const tr = _normalize ? _normMap[c.key] : (v=>v);
+      return {label:c.name, data:data.map((p,i)=>({x:(p.t!==undefined?p.t:i), y:(p[c.key]===undefined?null:tr(+p[c.key]))})), borderColor:c.color, borderWidth:1.5, pointRadius:data.map(()=>0), pointHoverRadius:0, pointBackgroundColor:'#fff', pointBorderWidth:1.5, tension:0.35, fill:false};
+    })},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      scales:{x:{type:'linear',ticks:{maxTicksLimit:5,font:{size:8},color:'#9aa',callback:v=>origFrameAt(v)},grid:{color:'rgba(0,0,0,0.04)'}}, y:yScale},
+      plugins:{legend:{display:false}, cursorLine:true}}
+  });
+  const _valInfo = i=>{
+    const p = data[i]; if(!p) return null;
+    if(!_mcols){
+      const v = p[col.key];
+      if(v===undefined || isNaN(+v)) return null;
+      return {y:+v, disp:(+v).toFixed(2)};
+    }
+    const disps = [], ys = [];
+    let ok = false;
+    _mcols.forEach(c=>{
+      const v = p[c.key];
+      if(v===undefined || isNaN(+v)){ disps.push('—'); ys.push(null); return; }
+      ok = true;
+      const y = _normalize ? _normMap[c.key](+v) : +v;
+      disps.push((+v).toFixed(2)); ys.push(y);
+    });
+    if(!ok) return null;
+    const y0 = ys.find(y=>y!==null);
+    return {y:y0, disp:disps.join('|')};
+  };
+  const f = {el, chart, key:(_mcols ? ('mix:' + _mcols.map(c=>c.key).join(',')) : col.key), mixCols:_mcols, valInfo:_valInfo, valEl, frameEl, cur, drag:false};
+  /* 曲线上的透明圆点 → 拖视频（同原进度条语义：拖动=手动 seek，取消片段/范围自动播放；
+     视频动了 → timeupdate → updateCursor/floatPositionCursor 统一驱动圆点沿曲线移动） */
+  const floatSeekToIdx = i=>{
+    const d = viewerState.data, v = $('video');
+    if(!d || !d.length || !v || !v.duration) return;
+    const ii = Math.min(d.length-1, Math.max(0, i));
+    S.playSeg = -1; S.playRangeIdx = -1;   // 与主进度条同语义：手动拖动取消片段/范围自动播放
+    v.currentTime = (d[ii] && d[ii].t!==undefined) ? d[ii].t : (ii / (d.length-1) * v.duration);
+  };
+  cur.addEventListener('pointerdown', ev=>{
+    f.drag = true;
+    try{ cur.setPointerCapture(ev.pointerId); }catch(e){}
+    ev.preventDefault();
+  });
+  cur.addEventListener('pointermove', ev=>{
+    if(!f.drag) return;
+    const d = viewerState.data;
+    if(!d || !d.length || !f.chart.chartArea) return;
+    const ca = f.chart.chartArea, cr = f.chart.canvas.getBoundingClientRect();
+    const n = d.length;
+    const tx = f.chart.scales.x.getValueForPixel(ev.clientX - cr.left);
+    let ii = 0, best = Infinity;
+    for(let i=0;i<n;i++){
+      const dt = (d[i].t!==undefined) ? Math.abs(d[i].t - tx) : Math.abs(i/n*(f.chart.scales.x.max||1) - tx);
+      if(dt<best){ best=dt; ii=i; }
+    }
+    const vi = f.valInfo ? f.valInfo(ii) : null;
+    const yv = vi ? vi.y : d[ii][f.key];
+    if(yv === undefined || yv === null || isNaN(+yv)) return;
+    f.cur.style.left = f.chart.scales.x.getPixelForValue((d[ii].t!==undefined?d[ii].t:ii)) + 'px';
+    f.cur.style.top  = f.chart.scales.y.getPixelForValue(+yv) + 'px';
+    if(f.valEl && vi) f.valEl.textContent = vi.disp;
+    floatSeekToIdx(ii);
+  });
+  cur.addEventListener('pointerup', ()=>{ f.drag = false; });
+  cur.addEventListener('pointercancel', ()=>{ f.drag = false; });
+  /* 浮窗拖动（按住标题栏移动，限制在视口内） */
+  const head = el.querySelector('.fw-head');
+  head.addEventListener('pointerdown', ev=>{
+    if(ev.target.classList.contains('fw-close')) return;
+    if(floatState.z >= 1980) floatState.z = 1200;   // 不越过弹窗遮罩(z-index 2000)
+    el.style.zIndex = ++floatState.z;
+    const r = el.getBoundingClientRect();
+    const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
+    const mv = e2=>{
+      el.style.left = Math.max(0, Math.min(window.innerWidth - 60, e2.clientX - ox)) + 'px';
+      el.style.top  = Math.max(0, Math.min(window.innerHeight - 40, e2.clientY - oy)) + 'px';
+    };
+    const up = ()=>{ document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); };
+    document.addEventListener('pointermove', mv);
+    document.addEventListener('pointerup', up);
+    ev.preventDefault();
+  });
+  el.querySelector('.fw-close').addEventListener('click', ()=>{
+    try{ f.chart.destroy(); }catch(e){}
+    try{ f.el.remove(); }catch(e){}
+    floatState.list = floatState.list.filter(x => x !== f);
+  });
+  floatState.list.push(f);
+  floatPositionCursor(f);   // 创建即把圆点摆到当前播放帧对应的曲线位置（视频未就绪时先隐藏）
+  return f;
+}
+
+/* 换回合后重建浮窗（同名折线继续，位置保留） */
+function renderFloatCharts(data){
+  if(!floatState.list.length) return;
+  const olds = floatState.list.map(f=>({key:f.key, left:f.el.style.left, top:f.el.style.top, w:f.el.style.width, h:f.el.style.height}));
+  clearFloatCharts();
+  const cols = listJointColumns(data);
+  olds.forEach((o,i)=>{
+    if(o.key && o.key.indexOf('mix:') === 0){
+      const mcols = o.key.slice(4).split(',').map(k => cols.find(x => x.key === k)).filter(Boolean);
+      if(mcols.length >= 2){
+        const f = makeFloatChart(mcols[0], i, mcols);
+        if(f){
+          f.el.style.left = o.left; f.el.style.top = o.top;
+          if(o.w){ f.el.style.width = o.w; f.el.style.height = o.h; try{ f.chart.resize(); }catch(e){} }
+        }
+      }
+      return;
+    }
+    const c = cols.find(x => x.key === o.key);
+    if(!c) return;
+    const f = makeFloatChart(c, i);
+    if(f){
+      f.el.style.left = o.left; f.el.style.top = o.top;
+      /* 尺寸也保留：放大后换回合/下一页不再缩回默认（resize 补丁的收尾） */
+      if(o.w){ f.el.style.width = o.w; f.el.style.height = o.h; try{ f.chart.resize(); }catch(e){} }
+    }
+  });
+  /* 换集/下一页：浮窗曲线光标圆点强制回到第 0 帧（曲线起点） */
+  requestAnimationFrame(()=>requestAnimationFrame(()=>resetFloatCursorsToStart()));
+}
+
+/* 浮窗曲线光标圆点回到第 0 帧（换集/下一页时调用） */
+function resetFloatCursorsToStart(){
+  const d = viewerState.data;
+  if(!d || !d.length) return;
+  floatState.list.forEach(f=>{
+    if(!f || !f.chart || !f.cur || !f.chart.chartArea) return;
+    const i = 0, pt = d[i];
+    if(!pt) return;
+    const vi = f.valInfo ? f.valInfo(0) : null;
+    const yv = vi ? vi.y : pt[f.key];
+    if(yv === undefined || yv === null || isNaN(+yv)) return;
+    const x0 = (pt.t!==undefined) ? pt.t : 0;   // x 轴是 t 空间，取第0点真实 t（此前用下标 0 冒充，t[0]≠0 时会错）
+    f.cur.style.left = f.chart.scales.x.getPixelForValue(x0) + 'px';
+    f.cur.style.top  = f.chart.scales.y.getPixelForValue(+yv) + 'px';
+    f.cur.style.visibility = 'visible';
+    if(f.frameEl) f.frameEl.textContent = '帧'+origFrameAt(pt.t||0)+' · '+(pt.t||0).toFixed(2)+'s';
+  });
+}
+
+/* 浮窗选择弹窗：勾折线（≤3）→ 确定生成 */
+$('btnFloat').addEventListener('click', ()=>{
+  const data = viewerState.data;
+  if(!data || !data.length){ sb('请先打开一个带关节数据的回合，再选浮窗折线', 'err'); return; }
+  const pick = $('floatPick');
+  pick.innerHTML = '';
+  const existKeys = new Set(floatState.list.map(f => f.key));
+  listJointColumns(data).forEach(c=>{
+    const lab = document.createElement('label'); lab.className = 'fp-item';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = c.key;
+    if(existKeys.has(c.key)) cb.checked = true;   // 已生成的浮窗预勾选，打开即见当前状态
+    const dot = document.createElement('span'); dot.textContent = '●'; dot.style.color = c.color;
+    const nm = document.createElement('span'); nm.textContent = c.name; nm.title = c.name;
+    lab.appendChild(cb); lab.appendChild(dot); lab.appendChild(nm);
+    cb.addEventListener('change', ()=>{
+      const n = pick.querySelectorAll('input:checked').length;
+      if(n > 3){ cb.checked = false; sb('浮窗最多 3 个', 'err'); return; }
+      $('floatCnt').textContent = '已选 ' + n + '/3';
+    });
+    pick.appendChild(lab);
+  });
+  $('floatCnt').textContent = '已选 ' + floatState.list.length + '/3';
+  $('floatMask').classList.add('show');
+});
+$('floatCancel').addEventListener('click', ()=> $('floatMask').classList.remove('show'));
+$('floatOk').addEventListener('click', ()=>{
+  const cols = listJointColumns(viewerState.data || []);
+  const chosen = Array.from($('floatPick').querySelectorAll('input:checked'))
+    .map(cb => cols.find(c => c.key === cb.value)).filter(Boolean);
+  if(!chosen.length){ sb('请先勾选折线（最多 3 条）', 'err'); return; }
+  // 增量更新：取消勾选的移除；已存在的不动；新勾选的追加（上限 3）
+  const chosenKeys = new Set(chosen.map(c => c.key));
+  floatState.list.slice().forEach(f => {
+    if(f.mixCols) return;                     // mix 浮窗不受「确定」勾选同步影响，只由 mix 按钮管理
+    if(!chosenKeys.has(f.key)){
+      try{ f.chart.destroy(); }catch(e){}
+      try{ f.el.remove(); }catch(e){}
+      floatState.list = floatState.list.filter(x => x !== f);
+    }
+  });
+  const existKeys = new Set(floatState.list.map(f => f.key));
+  let idx = floatState.list.length;
+  chosen.forEach(c => {
+    if(existKeys.has(c.key)) return;          // 已存在，跳过
+    if(floatState.list.length >= 3) return;    // 超出上限保护
+    makeFloatChart(c, idx++);
+  });
+  $('floatMask').classList.remove('show');
+  sb('浮窗已更新：当前 ' + floatState.list.length + ' 个（勾选即显示，取消即移除，可增量添加）', 'info');
+});
+/* mix：勾选 >=2 条 -> 生成一个混合浮窗（同类型原始纵坐标，混合类型归一化 0~1） */
+$('floatMix').addEventListener('click', ()=>{
+  const cols = listJointColumns(viewerState.data || []);
+  const chosen = Array.from($('floatPick').querySelectorAll('input:checked'))
+    .map(cb => cols.find(c => c.key === cb.value)).filter(Boolean);
+  if(chosen.length < 2){ sb('mix 至少勾选 2 条折线', 'err'); return; }
+  /* 一个 mix 窗即可：重新 mix 即替换旧 mix 窗 */
+  floatState.list.slice().forEach(f=>{
+    if(f.mixCols){
+      try{ f.chart.destroy(); }catch(e){}
+      try{ f.el.remove(); }catch(e){}
+      floatState.list = floatState.list.filter(x => x !== f);
+    }
+  });
+  if(floatState.list.length >= 3){ sb('浮窗最多 3 个（mix 窗也占 1 个名额）', 'err'); return; }
+  makeFloatChart(chosen[0], floatState.list.length, chosen);
+  $('floatMask').classList.remove('show');
+  sb('mix 浮窗已生成：' + chosen.map(c=>c.name).join(' + ') + (_mixHasMixedType(chosen) ? '（综合轴：已归一化）' : '（原始纵坐标）'), 'ok');
+});
+function _mixHasMixedType(cols){
+  const t = c => /速度/.test(c.name) ? 'vel' : 'pos';
+  return new Set(cols.map(t)).size > 1;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   截断状态机
+   ───────────────────────────────────────────────────────────── */
+$('btnTruncate').addEventListener('click',()=>{
+  $('truncMask').classList.add('show');
+});
+$('truncYes').addEventListener('click',()=>{
+  $('truncMask').classList.remove('show');
+  startSegment();
+});
+$('truncNo').addEventListener('click',()=>{
+  $('truncMask').classList.remove('show');
+  finishMode();   // 「否」= 等效「完成截断模式」
+});
+$('btnSegToggle').addEventListener('click',()=>{
+  if(S.segPhase==='recording') endSegment(); else startSegment();
+});
+function finishMode(){
+  if(S.segPhase==='recording'){ sb('请先结束当前片段','err'); return; }
+  S.phase='labeling';
+  $('clipFooter').style.display='none';
+  $('btnInject').disabled=false;
+  $('btnRange').disabled=false;   // 「划定范围」仅在完成截断模式后可用
+  $('btnExport').disabled=false;  // 2026-10-12：「导出json」常驻可用，不再依赖「注入标签」/「保留」解锁
+  $('btnSave').disabled=false;
+  $('btnSave').style.display='';   // 「截断→否」/「完成截断模式」后才显示「保留」
+  $('btnTruncate').disabled=true;
+  $('btnSegToggle').disabled=true;
+  $('btnFinish').disabled=true;
+  renderBarMarks();   // 有效片段上进度条：红点端点 + 浅黄带
+  sb('已完成截断模式：可在有效片段内「划定范围」→ 「注入标签」/「一键标签」可选 → 「导出json」随时可点','ok');
+}
+$('btnFinish').addEventListener('click',finishMode);
+$('btnReset').addEventListener('click',resetSegments);
+
+function startSegment(){
+  const v=$('video');
+  const t=v.currentTime||0;
+  S.phase='truncating'; S.segPhase='recording';
+  S.segments.push({startT:t, endT:t, startFrame:frameAt(t), endFrame:frameAt(t), label:''});
+  S.selSeg=S.segments.length-1;
+  renderClip();
+  $('clipFooter').style.display='flex';
+  $('btnSegToggle').disabled=false;
+  $('btnSegToggle').textContent='结束截断';
+  $('btnFinish').disabled=true;
+  $('btnInject').disabled=true;
+  $('btnTruncate').disabled=true;
+  sb('记录起点 '+fmtT(t)+'（第 '+frameAt(t)+' 帧），拖到结束位置后点左下「结束截断」','info');
+}
+function endSegment(){
+  const v=$('video');
+  const t=v.currentTime||0;
+  const seg=S.segments[S.segments.length-1];
+  if(!seg) return;
+  seg.endT=t; seg.endFrame=frameAt(t);
+  if(seg.endFrame<seg.startFrame){ const a=seg.startFrame; seg.startFrame=seg.endFrame; seg.endFrame=a;
+    const b=seg.startT; seg.startT=seg.endT; seg.endT=b; }
+  S.segPhase='recorded';
+  $('btnSegToggle').textContent='继续截断';
+  $('btnFinish').disabled=false;
+  $('btnTruncate').disabled=false;
+  renderClip();
+  sb('片段封口：'+seg.startFrame+' → '+seg.endFrame+' 帧','ok');
+}
+function resetSegments(){
+  S.phase='idle'; S.segPhase='none'; S.segments=[]; S.selSeg=-1; S.playSeg=-1; S.playRangeIdx=-1;
+  S.exported=false;
+  S.theme=''; S.ranges=[]; S.selRange=-1; S.rangeDraw=null; S.rangeSeq=0; S.playRangeIdx=-1;
+  hideSegOverlay();
+  $('btnTruncate').disabled=false; $('btnRange').disabled=true;
+  $('clipFooter').style.display='none';
+  $('btnSegToggle').disabled=true; $('btnSegToggle').textContent='结束截断';
+  $('btnFinish').disabled=true; $('btnInject').disabled=true;
+  $('btnExport').disabled=false; $('btnSave').disabled=false;
+  $('btnSave').style.display='none';   // 重置后隐藏「保留」，走完截断弹窗再显示
+  renderClip(); hideSb();
+}
+function renderClip(){
+  const box=$('clipList');
+  if(!S.segments.length){ box.innerHTML='<div class="clip-empty">尚无片段。点「截断」开始记录。</div>'; renderBarMarks(); return; }
+  box.innerHTML=S.segments.map((s,i)=>{
+    const subs=S.ranges.map((r,ri)=>({r,ri})).filter(x=>x.r.segIndex===i);
+    return '<div class="seg '+(i===S.selSeg?'sel':'')+'" data-i="'+i+'">'+
+      '<div class="seg-head"><span>有效片段 '+(i+1)+'</span>'+
+      '<span class="seg-seek">单击定位 · 双击播放</span></div>'+
+      '<div class="seg-row">片段开始：<input class="seg-fr" data-si="'+i+'" data-kind="start" value="'+s.startFrame+'" title="起始帧（改后回车生效）"> 帧 · '+fmtT(s.startT)+'</div>'+
+      (s.theme?'<div class="seg-theme" style="color:#a855f7;font-weight:600">★ 主题："'+esc(s.theme)+'"</div>':'')+
+      (s.label?'<div class="seg-label">注入标签："'+esc(s.label)+'"</div>':'')+
+      '<div class="seg-row">片段结束：<input class="seg-fr" data-si="'+i+'" data-kind="end" value="'+s.endFrame+'" title="结束帧（改后回车生效）"> 帧 · '+fmtT(s.endT)+'</div>'+
+      (S.segPhase==='recording'&&i===S.segments.length-1?'<div class="seg-row" style="color:#fbbf24">● 记录中…</div>':'')+
+      (subs.length?'<div class="sub-list">'+subs.map(({r,ri})=>
+        '<div class="subseg '+(ri===S.selRange?'sel':'')+'" data-ri="'+ri+'" title="点击选中 → 「注入标签」改框内标签（左上角名称固定不可改）">'+
+        '<div class="sub-name">description'+(ri+1)+'</div>'+
+        '<div class="sub-label'+(r.desc?'':' empty')+'">'+(r.desc?esc(r.desc):'（未设标签）')+'</div>'+
+        '<div class="sub-frames">第 '+
+        '<input class="sub-fr" data-ri="'+ri+'" data-kind="start" value="'+r.startFrame+'" title="起始帧（改后回车生效）"> – '+
+        '<input class="sub-fr" data-kind="end" data-ri="'+ri+'" value="'+r.endFrame+'" title="结束帧（改后回车生效）"> 帧'+
+        '（'+fmtT(r.startT)+' – '+fmtT(r.endT)+'）</div>'+
+        '</div>').join('')+'</div>':'')+
+    '</div>';
+  }).join('');
+  document.querySelectorAll('#clipList .seg').forEach(el=>{
+    let _t=null;
+    el.addEventListener('click',ev=>{
+      if(_t) return;                          // 双击内的第 2 次 click：交给 dblclick 处理
+      _t=setTimeout(()=>{ _t=null; S.selRange=-1; seekSegmentStart(+el.dataset.i); }, 240);  // 单击：定位到片段起点并暂停
+    });
+    el.addEventListener('dblclick',ev=>{
+      if(_t){ clearTimeout(_t); _t=null; }
+      S.selRange=-1; playSegment(+el.dataset.i);   // 双击：从起点播放到终点自动暂停
+    });
+  });
+  document.querySelectorAll('#clipList .subseg').forEach(el=>{
+    let _t=null;
+    el.addEventListener('mousedown',ev=>{ _lpStart(ev, el); });   // 左键长按 → 拖动换顺序
+    el.addEventListener('click',ev=>{
+      ev.stopPropagation();
+      if(_t) return;                          // 双击内的第 2 次 click：交给 dblclick 处理
+      if(Date.now()-_dragEndAt<350) return;    // 刚拖完：抑制这次 click，避免误触发定位
+      _t=setTimeout(()=>{ _t=null; seekRangeStart(+el.dataset.ri); }, 240);  // 单击：定位到 start 帧并暂停
+    });
+    el.addEventListener('dblclick',ev=>{
+      ev.stopPropagation();
+      if(_t){ clearTimeout(_t); _t=null; }
+      playRange(+el.dataset.ri);              // 双击：从 start 播放到 end 自动暂停
+    });
+  });
+  /* 划定范围卡片：起始/结束帧可编辑，回车生效 */
+  document.querySelectorAll('#clipList .sub-fr').forEach(inp=>{
+    inp.addEventListener('click', ev=>{ ev.stopPropagation(); });
+    inp.addEventListener('dblclick', ev=>{ ev.stopPropagation(); });
+    inp.addEventListener('keydown', ev=>{
+      if(ev.key!=='Enter') return;
+      ev.preventDefault(); ev.stopPropagation();
+      const ri=+inp.dataset.ri, kind=inp.dataset.kind;
+      const r=S.ranges[ri]; if(!r) return;
+      let v=Math.round(+inp.value); if(!isFinite(v)) return;
+      v=Math.max(1, Math.min(S.total||v, v));
+      if(kind==='start'){ r.startFrame=v; if(r.endFrame<=r.startFrame) r.endFrame=Math.min(S.total||r.endFrame, r.startFrame+1); }
+      else { r.endFrame=v; if(r.endFrame<=r.startFrame) r.startFrame=Math.max(1, r.endFrame-1); }
+      const fps=S.fps>0?S.fps:30;
+      r.startT=r.startFrame/fps; r.endT=r.endFrame/fps;
+      renderClip(); renderBarMarks();
+      if(S.exported) persistSegments();
+    });
+  });
+  /* 有效片段卡片：起始/结束帧可编辑，回车生效（与 description 范围卡同机制） */
+  document.querySelectorAll('#clipList .seg-fr').forEach(inp=>{
+    inp.addEventListener('click', ev=>{ ev.stopPropagation(); });
+    inp.addEventListener('dblclick', ev=>{ ev.stopPropagation(); });
+    inp.addEventListener('keydown', ev=>{
+      if(ev.key!=='Enter') return;
+      ev.preventDefault(); ev.stopPropagation();
+      const si=+inp.dataset.si, kind=inp.dataset.kind;
+      const s=S.segments[si]; if(!s) return;
+      let v=Math.round(+inp.value); if(!isFinite(v)) return;
+      v=Math.max(1, Math.min(S.total||v, v));
+      if(kind==='start'){ s.startFrame=v; if(s.endFrame<=s.startFrame) s.endFrame=Math.min(S.total||s.endFrame, s.startFrame+1); }
+      else { s.endFrame=v; if(s.endFrame<=s.startFrame) s.startFrame=Math.max(1, s.endFrame-1); }
+      const fps=S.fps>0?S.fps:30;
+      s.startT=s.startFrame/fps; s.endT=s.endFrame/fps;
+      renderClip(); renderBarMarks();
+      if(S.exported) persistSegments();
+    });
+  });
+  renderBarMarks();
+}
+
+/* 隐藏片段右键菜单 */
+function hideCtxMenu(){ const m=$('ctxMenu'); if(m) m.classList.remove('show'); }
+
+/* 删除单个片段：从 S.segments 中移除，并调整选中/播放下标，不重置其它状态 */
+async function deleteSegment(i){
+  if(i<0 || i>=S.segments.length) return;
+  const wasRecording = S.segPhase==='recording' && i===S.segments.length-1;
+  const removedLabel = S.segments[i].label || '';
+  S.segments.splice(i,1);
+  // 同步清理该有效片段下挂的划定范围，并把更大 segIndex 前移
+  S.ranges=S.ranges.filter(r=>r.segIndex!==i).map(r=>r.segIndex>i?({startFrame:r.startFrame,endFrame:r.endFrame,startT:r.startT,endT:r.endT,desc:r.desc,segIndex:r.segIndex-1}):r);
+  S.selRange=-1; S.rangeDraw=null;   // 名称按位置推导，删除后自动补位，无需重排
+  if(S.selSeg===i) S.selSeg=-1;
+  else if(S.selSeg>i) S.selSeg--;
+  if(S.playSeg===i){
+    S.playSeg=-1;
+    const v=$('video'); if(v){ try{ v.pause(); }catch(e){} hideSegOverlay(); }
+  }else if(S.playSeg>i){ S.playSeg--; }
+  if(!S.segments.length){
+    S.phase='idle'; S.segPhase='none';
+    hideSegOverlay();
+    $('clipFooter').style.display='none';
+    $('btnSegToggle').disabled=true; $('btnSegToggle').textContent='结束截断';
+    $('btnFinish').disabled=true; $('btnInject').disabled=true;
+    $('btnExport').disabled=false; $('btnSave').disabled=true; $('btnSave').style.display='none';
+    $('btnTruncate').disabled=false;
+  }else if(wasRecording){
+    S.segPhase='recorded';
+    $('btnSegToggle').textContent='继续截断';
+    $('btnSegToggle').disabled=false;
+    $('btnFinish').disabled=false;
+    $('btnTruncate').disabled=false;
+  }
+  hideCtxMenu();
+  renderClip();
+  noteOf();
+  updateSegOverlay();
+  if(S.exported && S.segments.length){
+    persistSegments();   // 已导出过的回合：静默覆盖服务器 JSON → 片段永久删除，编号自动前移
+  }else if(S.exported && !S.segments.length){
+    await deleteKeyframesOnServer();   // 最后一个片段：调后端真正删服务器 JSON，避免刷新还原
+    return;
+  }else{
+    sb('已删除片段 '+(i+1)+(removedLabel?'（'+removedLabel+'）':'')+'，剩余 '+S.segments.length+' 段','info');
+  }
+}
+
+/* 片段卡片右键菜单：显示「删除该片段」 */
+$('clipList').addEventListener('contextmenu',e=>{
+  const sub=e.target.closest('.subseg');   /* 范围卡嵌在片段卡内，必须先判范围卡 */
+  const el=e.target.closest('.seg');
+  if(!sub && !el) return;
+  e.preventDefault();
+  const m=$('ctxMenu');
+  if(sub){ m.dataset.ri=sub.dataset.ri; m.dataset.action='range'; }
+  else { delete m.dataset.ri; m.dataset.i=el.dataset.i; m.dataset.action='seg'; }
+  const it=m.querySelector('.ctx-item');
+  if(it) it.textContent = sub ? '删除该范围' : '删除该片段';
+  m.style.left=e.clientX+'px';
+  m.style.top=e.clientY+'px';
+  m.classList.add('show');
+});
+$('ctxMenu').addEventListener('click',e=>{
+  if(!e.target.classList.contains('ctx-item')) return;
+  const m=$('ctxMenu');
+  const i=+m.dataset.i, ri=+m.dataset.ri;
+  hideCtxMenu();
+  if(e.target.dataset.action!=='delete') return;
+  if(m.dataset.action==='range') deleteRange(ri);
+  else deleteSegment(i);
+});
+/* 删除单个划定范围（descriptionN 卡片右键）：编号按位置自动补位 */
+function deleteRange(ri){
+  const r=S.ranges[ri]; if(!r) return;
+  S.ranges.splice(ri,1);
+  if(S.selRange===ri) S.selRange=-1; else if(S.selRange>ri) S.selRange--;
+  renderClip();
+  sb('已删除 description'+(ri+1)+(r.desc?'「'+r.desc+'」':'')+'（卡片右键）','info');
+}
+/* ── 左键长按拖动：把 descriptionN 拖到同片段内的新位置 ──
+   触发：左键按住 ≥500ms 且期间指针移动 <6px（移动即视为普通点击，不进拖动）。
+   范围：只在【所属有效片段内】换位，不跨片段；不改动 start/end 帧。
+   松手后：S.ranges 在该片段占用的槽位内重排 → descriptionN 按全局下标自动顺位重编号。
+   右键删除 / 单击定位 / 双击播放 三种原有行为完全不变。 */
+const DRAG_LONGPASS = 500, DRAG_SLOP = 6;
+let _lp = null;        // {ri, el, x, y, timer, active, slot}
+let _dragEndAt = 0;    // 最近一次拖动结束时刻（用于抑制拖完误触发的 click）
+function _lpStart(e, el){
+  if(e.button!==0) return;                    // 只响应左键
+  if(e.target.closest('.sub-fr')) return;     // 帧输入框上不启动拖动（否则无法正常编辑帧号）
+  _lp = {ri:+el.dataset.ri, el, x:e.clientX, y:e.clientY, active:false, timer:null, slot:null};
+  _lp.timer = setTimeout(()=>{ if(_lp){ _lp.active=true; _lpEnter(); } }, DRAG_LONGPASS);
+}
+function _lpClearMarks(){
+  document.querySelectorAll('#clipList .subseg').forEach(x=>x.classList.remove('drop-before','drop-after'));
+}
+function _lpCancel(){
+  if(!_lp) return;
+  if(_lp.timer) clearTimeout(_lp.timer);
+  _lp.el.classList.remove('dragging');
+  document.body.classList.remove('dragging');
+  _lpClearMarks();
+  _lp = null;
+}
+function _lpEnter(){
+  document.body.classList.add('dragging');
+  _lp.el.classList.add('dragging');
+  sb('拖动中：上下移动放到同片段内的新位置，松开左键完成（右键仍是删除）','info');
+}
+/* 同片段内的兄弟卡（排除被拖动的那张）；拖不出该片段 */
+function _lpSiblings(){
+  const seg=_lp.el.closest('.seg'); if(!seg) return [];
+  return Array.prototype.slice.call(seg.querySelectorAll('.subseg')).filter(x=>x!==_lp.el);
+}
+/* 按指针 Y 算插入槽位 0..n，并给相邻卡打指示类 */
+function _lpSlot(clientY){
+  const sibs=_lpSiblings();
+  _lpClearMarks();
+  let slot=sibs.length;
+  for(let i=0;i<sibs.length;i++){
+    const rc=sibs[i].getBoundingClientRect();
+    if(clientY < rc.top + rc.height/2){ slot=i; break; }
+  }
+  if(sibs.length){
+    if(slot<sibs.length) sibs[slot].classList.add('drop-before');
+    else sibs[sibs.length-1].classList.add('drop-after');
+  }
+  return slot;
+}
+/* 在所属片段占用的槽位内重排（只动该片段的槽，其他片段的相对位置不变） */
+function reorderRangeInSeg(ri, toSlot){
+  const r=S.ranges[ri]; if(!r) return -1;
+  const seg=r.segIndex, slots=[];
+  S.ranges.forEach((x,i)=>{ if(x.segIndex===seg) slots.push(i); });
+  const items=slots.map(i=>S.ranges[i]);
+  const from=items.indexOf(r); if(from<0) return -1;
+  items.splice(from,1);
+  items.splice(Math.max(0, Math.min(items.length, toSlot)), 0, r);
+  slots.forEach((gi,k)=>{ S.ranges[gi]=items[k]; });
+  const newIdx=slots[items.indexOf(r)];
+  S.selRange=newIdx;                          // 选中态跟随被拖动的那张卡
+  return newIdx;
+}
+document.addEventListener('mousemove',e=>{
+  if(!_lp) return;
+  if(!_lp.active){
+    if(Math.abs(e.clientX-_lp.x)>DRAG_SLOP || Math.abs(e.clientY-_lp.y)>DRAG_SLOP) _lpCancel();
+    return;
+  }
+  if(e.cancelable) e.preventDefault();
+  _lp.slot=_lpSlot(e.clientY);
+},{passive:false});
+document.addEventListener('mouseup',e=>{
+  if(!_lp) return;
+  const wasActive=_lp.active, ri=_lp.ri, slot=_lp.slot;
+  _lpCancel();
+  if(!wasActive || slot==null) return;        // 普通点击：交给原有 click 处理
+  _dragEndAt=Date.now();                      // 标记拖动刚结束 → 抑制随后的 click
+  const ni=reorderRangeInSeg(ri, slot);
+  if(ni<0) return;
+  if(ni===ri){ renderClip(); sb('位置未变，description'+ni+' 保持原位','info'); return; }
+  renderClip(); renderBarMarks();
+  sb('已把原 description'+(ri+1)+' 移到第 '+(slot+1)+' 位 → 现为 description'+(ni+1)+'（有效片段与 description 编号已顺位重排）','ok');
+});
+document.addEventListener('dragstart',e=>{ if(_lp&&_lp.active) e.preventDefault(); });
+/* 点别处隐藏右键菜单 */
+document.addEventListener('click',e=>{
+  const m=$('ctxMenu'); if(m && !e.target.closest('#ctxMenu')) hideCtxMenu();
+});
+
+/* ─────────────────────────────────────────────────────────────
+   注入标签
+   ───────────────────────────────────────────────────────────── */
+$('btnInject').addEventListener('click',()=>{
+  /* 分模式（2026-10-12 大D）：选中 descriptionN → 只显示「标签」输入；
+     选中有效片段 → 只显示「主题」输入（整份 json 至多一个，后填取代先填）。两输入互斥显示，不再同屏。 */
+  if(S.selRange<0 && !S.segments.length){ sb('没有可注入的对象','err'); return; }
+  if(S.selRange>=0 && S.ranges[S.selRange]){
+    $('injSeg').textContent='description'+(S.selRange+1)+' 的标签（名称固定不可改）';
+    $('injInput').value=S.ranges[S.selRange].desc||'';
+    $('injInput').style.display=''; $('injTheme').style.display='none';
+    $('injHint').textContent='给选中的 descriptionN 框内写标签（名称固定不可改，可清空）。';
+  }else{
+    if(S.selSeg<0) S.selSeg=S.segments.length-1;
+    $('injSeg').textContent='有效片段 '+(S.selSeg+1)+' · 主题';
+    $('injTheme').value=(S.segments[S.selSeg]&&S.segments[S.selSeg].theme)||'';
+    $('injTheme').style.display=''; $('injInput').style.display='none';
+    $('injHint').textContent='给选中的有效片段写主题（整份 json 仅一个，后填取代先填）。';
+  }
+  $('injectMask').classList.add('show');
+});
+$('injCancel').addEventListener('click',()=>$('injectMask').classList.remove('show'));
+$('injOk').addEventListener('click',()=>{
+  let replaced='';
+  if(S.selRange>=0 && S.ranges[S.selRange]){
+    S.ranges[S.selRange].desc=$('injInput').value.trim();   // 注入标签 = 设框内标签（可清空）
+  }else{
+    const i=S.selSeg;
+    if(i>=0 && S.segments[i]){
+      const newTheme=$('injTheme').value.trim();   // 主题 = 给有效片段（label 输入已分模式隐藏，不再写）
+      if(newTheme){
+        S.segments.forEach((s,j)=>{
+          if(j!==i && s.theme){ replaced='（已取代有效片段 '+(j+1)+' 的主题「'+s.theme+'」）'; s.theme=null; }
+        });
+        S.segments[i].theme=newTheme;
+      }else{
+        S.segments[i].theme=null;
+      }
+    }
+  }
+  $('injectMask').classList.remove('show');
+  renderClip();
+  updateSegOverlay();   // 正在该区间播放时立即显示新标签/主题
+  // 2026-10-12：「导出json」已常驻可用，不再由「注入标签」解锁
+  const ri=S.selRange;
+  sb('已写入'+(ri>=0&&S.ranges[ri]?'description'+(ri+1)+' 的标签「'+(S.ranges[ri].desc||'空')+'」':'有效片段主题')+
+     replaced+'，已解锁「导出json」','ok');
+});
+
+/* ─────────────────────────────────────────────────────────────
+   一键标签（批量，2026-10-12 大D）：把同一文本注入一批回合的
+   descriptionN 框内标签 / 主题。条号 = 当前列表序（与分页「第 N 条」一致），
+   前端把 episode_ids 显式发给后端，避免前后端排序口径不一致。
+   ───────────────────────────────────────────────────────────── */
+function updateBatIdxVisibility(){ $('batDescIdx').style.display = $('batTarget').value==='label' ? '' : 'none'; }
+function parseBatRange(s, total){
+  s=(s||'').trim();
+  if(!s) return [1, total];   // 留空 = 1~最后一条
+  const m=s.match(/^(\d+)\s*[~\-]\s*(\d+)$/);
+  if(m){ let a=+m[1], b=+m[2]; if(a>b){ const t=a; a=b; b=t; } return [Math.max(1,a), Math.min(total,b)]; }
+  const n=parseInt(s,10);
+  if(!isNaN(n) && n>=1) return [n, Math.min(n,total)];
+  return null;
+}
+$('btnBatch').addEventListener('click',()=>{
+  if(!S.docId || !S.episodes.length){ sb('请先进入一个文档再加注','err'); return; }
+  $('batTarget').value='label'; $('batDescIdx').value=1; $('batRange').value=''; $('batText').value='';
+  updateBatIdxVisibility();
+  $('batchMask').classList.add('show');
+});
+$('batTarget').addEventListener('change',updateBatIdxVisibility);
+$('batCancel').addEventListener('click',()=>$('batchMask').classList.remove('show'));
+$('batOk').addEventListener('click',async()=>{
+  const target=$('batTarget').value;
+  const descIdx=parseInt($('batDescIdx').value,10)||1;
+  const text=$('batText').value.trim();
+  if(!text){ sb('请填注入文本','err'); return; }
+  if(target==='label' && descIdx<1){ sb('description 编号须 ≥1','err'); return; }
+  const rng=parseBatRange($('batRange').value, S.episodes.length);
+  if(!rng){ sb('范围格式不对：3~99 或 5（当前列表共 '+S.episodes.length+' 条）','err'); return; }
+  const ids=S.episodes.slice(rng[0]-1, rng[1]).map(ep=>ep.episode_id);
+  if(!ids.length){ sb('范围内没有回合','err'); return; }
+  if(!confirm('确定给第 '+rng[0]+'~'+rng[1]+' 条（共 '+ids.length+' 条）的 '+
+     (target==='label'?('description'+descIdx+' 标签'):'主题')+' 批量注入「'+text+'」？\n只改已导出过 Keyframes JSON 的回合，其余跳过。')) return;
+  try{
+    const r=await api('/api/frame/batch_label',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({doc_id:S.docId, episode_ids:ids, target:target, desc_index:descIdx, text:text})});
+    const d=await r.json();
+    if(!d.ok){ sb('一键标签失败：'+(d.error||'未知'),'err'); return; }
+    const skipBy={};
+    (d.skipped||[]).forEach(x=>{ skipBy[x.reason]=(skipBy[x.reason]||0)+1; });
+    const skipStr=Object.keys(skipBy).map(k=>k+'×'+skipBy[k]).join('，');
+    $('batchMask').classList.remove('show');
+    if(d.updated && d.updated.length){
+      sb('✅ 一键标签：成功 '+d.updated.length+' 条'+((d.skipped&&d.skipped.length)?('，跳过 '+d.skipped.length+' 条（'+skipStr+'）'):'')+'，「'+text+'」已写入服务器 Keyframes','ok');
+    }else{
+      sb('一键标签：0 条成功'+((d.skipped&&d.skipped.length)?('，全部跳过（'+skipStr+'）——范围内回合都还没导出过 Keyframes JSON'):''), 'err');
+    }
+  }catch(e){ sb('一键标签异常：'+e.message,'err'); }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   导出 / 保存
+   ───────────────────────────────────────────────────────────── */
+/* C3 格式（2026-09-17 起）：一份 json 至多一个「主题段」+ 若干「标注段」。
+   主题段（用户填了主题）→ 外围嵌套 start/end/theme（theme 为字符串）；
+   标注段 → 内层 label=[{start,end,description}]；
+   主题段与标注段并集用于下游裁剪（trim_hdf5_by_keyframes.py）。 */
+/* C4（2026-09-17 起）：有效片段区 valid_segment[]（截断产物）+ 划定范围 label[]（有效片段内子范围，
+   可重叠）+ 主题 theme（string，挂在有效片段上，整份 json 至多一个）。旧 C3 的"主题段外围 start/end"已废弃。 */
+function buildRanges(){
+  const themeSeg=S.segments.find(s=>s.theme&&s.theme.trim());
+  /* 帧号统一 0-based 导出（payload 带 frame_base:0）：内部 1-based 帧 -1，
+     与视频/关节曲线/裁剪(trim_hdf5_by_keyframes 的 0-based 索引)全链路对齐，都从第 0 帧起算 */
+  return {
+    valid_segment: S.segments.filter(s=>s.endFrame>=s.startFrame).map(s=>({start:s.startFrame-1, end:s.endFrame-1})),
+    label: S.ranges.map(r=>({start:r.startFrame-1, end:r.endFrame-1, description:r.desc})),
+    theme: themeSeg ? themeSeg.theme.trim() : null
+  };
+}
+function noteOf(){
+  const r=buildRanges();
+  const parts=[];
+  r.valid_segment.forEach(x=>parts.push(x.start+'-'+x.end));
+  r.label.forEach(x=>parts.push(x.start+'-'+x.end+(x.description?'('+x.description+')':'')));
+  if(!parts.length) return '未截断';
+  return '有效片段'+r.valid_segment.length+'段'+(r.label.length?' / 划定范围'+r.label.length+'个':'')+
+         (r.theme?' / 主题:'+r.theme:'')+': '+parts.join('; ');
+}
+
+/* 删除片段后的静默同步：复用导出端点覆盖写服务器 Keyframes JSON，实现「永久删除」；
+   仅对本回合已导出过（S.exported）的回合调用，避免给未导出的新回合凭空建文件。 */
+async function persistSegments(){
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  const r=buildRanges();
+  if(!r.valid_segment.length) return;   // 无有效片段 → 不写
+  const v=$('video');
+  const trueFps=(v && v.duration>0) ? S.total/v.duration : S.fps;
+  const body={doc_id:S.docId, episode_id:ep.episode_id, total_frames:S.total,
+              fps:+trueFps.toFixed(4), theme:r.theme,
+              valid_segment:r.valid_segment, label:r.label};
+  try{
+    const rr=await api('/api/frame/export',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const d=await rr.json();
+    if(!d.ok) sb('服务器同步失败：'+(d.error||'未知')+'（本页已删除，刷新会还原）','err');
+    else sb('已同步服务器：片段永久删除，编号已前移','ok');
+  }catch(e){ sb('服务器同步异常：'+e.message+'（本页已删除，刷新会还原）','err'); }
+}
+
+/* 删除服务端该回合的关键帧 JSON（前端删最后一个片段时调用，真正落盘清片段）。
+   对应后端 POST /api/frame/delete（按文件名 + 按内容 episode_id 双路删除，幂等）。 */
+async function deleteKeyframesOnServer(){
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  try{
+    const rr=await api('/api/frame/delete',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({doc_id:S.docId, episode_id:ep.episode_id})});
+    const d=await rr.json();
+    if(!d.ok){ sb('服务器片段删除失败：'+(d.error||'未知')+'（本页已删除，刷新会还原）','err'); return; }
+    S.exported=false;
+    sb('已删除最后一个片段，服务器 JSON 已清除，重开本回合不会再还原','ok');
+  }catch(e){ sb('服务器片段删除异常：'+e.message+'（本页已删除，刷新会还原）','err'); }
+}
+
+$('btnExport').addEventListener('click',async()=>{
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  const r=buildRanges();
+  if(!r.valid_segment.length){ sb('没有可导出的有效片段','err'); return; }
+  const v=$('video');
+  // trueFps = total frames / real playable duration (video.duration); fixes distorted fps
+  const trueFps=(v && v.duration>0) ? S.total/v.duration : S.fps;
+  const body={doc_id:S.docId, episode_id:ep.episode_id, total_frames:S.total,
+              fps:+trueFps.toFixed(4), theme:r.theme,
+              valid_segment:r.valid_segment, label:r.label};
+
+  /* 乐观跳转：先跳下一页，导出请求 fire-and-forget 后台执行，不等 gvfs 写回(~5s)。
+     根因：原代码 await /api/frame/export（后端写 SMB Keyframes + glob 全目录去重，
+     数百次 SMB 读往返）后才 goPage，故点导出要等 5 秒才跳页。成功/失败 toast 稍后提示。 */
+  if(S.page < S.episodes.length){
+    if(S.kfSet) S.kfSet.add(ep.episode_id);   // 一致性：本回合已导出
+    goPage(S.page + 1);                         // goPage 内部会 clamp 到末页
+  }
+  api('/api/frame/export',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(rr=>rr.json()).then(d=>{
+      if(!d.ok){ sb('导出失败：'+(d.error||'未知'),'err'); return; }
+      if(ep.label==='fail' || !ep.label){
+        // 导出成功即代表有可用片段：原 fail 或从未标注（无）的回合，自动标为合格
+        saveAnnotation(ep,'pass',noteOf()).then(ok2=>{
+          sb('✅ 已写入服务器 Keyframes/'+S.docId+'/'+ep.episode_id+'.json（覆盖旧文件）'
+             + (ok2 ? '，已自动标为合格（导出即视为有可用片段）'
+                    : '（注意：自动标注失败，请用「保留→是」手动改判）'),'ok');
+        });
+      } else {
+        sb('✅ 已写入服务器 Keyframes/'+S.docId+'/'+ep.episode_id+'.json（覆盖旧文件）','ok');
+      }
+    }).catch(e=> sb('导出异常：'+e.message,'err'));
+});
+
+$('btnSave').addEventListener('click',()=>{
+  $('keepMask').classList.add('show');
+});
+$('keepYes').addEventListener('click',()=>{
+  $('keepMask').classList.remove('show');
+  doSave();
+});
+$('keepNo').addEventListener('click',()=>{
+  $('keepMask').classList.remove('show');
+  rejectCleanup();
+});
+
+/* 统一保存标注（version CAS）。返回 true=成功 */
+async function saveAnnotation(ep, label, note){
+  const items=[{episode_id:ep.episode_id,label,note,version:ep.version||0}];
+  try{
+    const r=await api('/api/annotations/upsert',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({items})});
+    const d=await r.json();
+    if(!d.ok){
+      const ERR_ZH={view_only_cannot_annotate:'当前会话是只读（未持编辑锁）。请回到文档列表重新点「进入标注」，或刷新本页重试'};
+      sb('保存失败：'+(ERR_ZH[d.error]||d.error||'未知'),'err');
+      return false;
+    }
+    if(d.conflicts&&d.conflicts.length){
+      sb('版本冲突（服务端已改动），请刷新重试：'+JSON.stringify(d.conflicts),'err');
+      return false;
+    }
+    ep.label=label; ep.note=note; ep.version=(d.synced&&d.synced[0]?.version)||ep.version;
+    return true;
+  }catch(e){ sb('保存异常：'+e.message,'err'); return false; }
+}
+
+/* 保留=是：正常保存并解锁「导出json」 */
+async function doSave(){
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  const label = S.segments.length? 'pass':'fail';
+  const ok = await saveAnnotation(ep, label, noteOf());
+  if(ok){
+    sb('已保留：'+(label==='pass'?'合格':'不合格')+'（version '+ep.version+'）','ok');
+  }
+}
+
+/* 保留=否：该 hdf5 直接进入清理不合格文档区 */
+async function rejectCleanup(){
+  const ep=S.episodes[S.idx]; if(!ep) return;
+  const ok = await saveAnnotation(ep,'fail','清理不合格文档区（人工选择不保留）');
+  if(ok){
+    $('btnExport').disabled=true;
+    $('btnInject').disabled=true;
+    sb('已判定不合格：该 hdf5 将进入「清理不合格文档区」（可由管理员还原）','info');
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   划定范围（有效片段内子范围）+ 进度条标记
+   ───────────────────────────────────────────────────────────── */
+function renderBarMarks(){
+  const box=$('barOverlay'); if(!box) return;
+  const total=S.total||0;
+  const pct=f=> timePct(f);
+  let html='';
+  /* 标记只在两种情况显示：①正在划定范围（起点已定、终点未定）②点了片段区某张 description 卡（选中查看）。
+     其余时候（范围已划完、正常看视频）一律清空，保持进度条干净 */
+  const selRi=(S.selRange>=0 && S.ranges[S.selRange]) ? S.selRange : -1;
+  if(!S.rangeDraw && selRi<0){ box.innerHTML=''; return; }
+  if(S.rangeDraw){
+    if(S.phase==='labeling'){
+      S.segments.forEach(s=>{
+        if(s.endFrame<=s.startFrame) return;
+        const l=pct(s.startFrame), w=pct(s.endFrame)-l;
+        html+='<div class="vspan" style="left:'+l+'%;width:'+w+'%"></div>';
+        html+='<div class="vdot" style="left:'+l+'%"></div>';
+        html+='<div class="vdot" style="left:'+pct(s.endFrame)+'%"></div>';
+      });
+    }
+    html+='<div class="vline green" data-pending="1" style="left:'+pct(S.rangeDraw.startFrame)+'%" title="起点（右键取消）"></div>';
+  }
+  S.ranges.forEach((r,ri)=>{
+    if(!S.rangeDraw && ri!==selRi) return;   // 非划定中：只显示点选的那一个范围
+    const nm='description'+(ri+1)+(r.desc?'「'+esc(r.desc)+'」':'');
+    html+='<div class="vline green" data-ri="'+ri+'" style="left:'+pct(r.startFrame)+'%" title="'+nm+' 起点（右键删除该范围）"></div>';
+    html+='<div class="vline blue" data-ri="'+ri+'" style="left:'+pct(r.endFrame)+'%" title="'+nm+' 终点（右键删除该范围）"></div>';
+  });
+  box.innerHTML=html;
+  box.querySelectorAll('.vline[data-ri]').forEach(el=>{
+    el.addEventListener('contextmenu',ev=>{
+      ev.preventDefault();
+      const ri=+el.dataset.ri; const r=S.ranges[ri];
+      if(r){ S.ranges.splice(ri,1); if(S.selRange===ri) S.selRange=-1; else if(S.selRange>ri) S.selRange--; }
+      renderClip();
+      sb('已删除 description'+(ri+1)+(r&&r.desc?'「'+r.desc+'」':'')+'（右键竖线；后续编号自动补位）','info');
+    });
+  });
+  const pend=box.querySelector('.vline[data-pending]');
+  if(pend){ pend.addEventListener('contextmenu',ev=>{
+    ev.preventDefault(); S.rangeDraw=null; renderBarMarks(); sb('已取消未完成的起点','info');
+  }); }
+}
+$('btnRange').addEventListener('click',()=>{
+  if(S.phase!=='labeling'){ sb('请先「完成截断模式」再划定范围','err'); return; }
+  const v=$('video'); const t=v.currentTime||0; const f=origFrameAt(t);
+  if(!S.rangeDraw){
+    const segIdx=S.segments.findIndex(s=>f>=s.startFrame&&f<=s.endFrame);
+    if(segIdx<0){ sb('当前位置（第 '+f+' 帧）不在任何有效片段内，无法划定','err'); return; }
+    S.rangeDraw={startFrame:f,startT:t,segIndex:segIdx};
+    renderBarMarks();
+    sb('起点已定（绿线）第 '+f+' 帧：移动进度条到结束位置，再点「划定范围」定终点（蓝线）','ok');
+  } else {
+    const seg=S.segments[S.rangeDraw.segIndex];
+    if(!seg || f<seg.startFrame || f>seg.endFrame){
+      sb('结束位置（第 '+f+' 帧）不在起点所在的有效片段（'+seg.startFrame+'-'+seg.endFrame+'）内，起点保留，请重新移动进度条','err'); return;
+    }
+    let a=S.rangeDraw.startFrame,b=f,ta=S.rangeDraw.startT,tb=t;
+    if(b<a){ const x=a;a=b;b=x; const y=ta;ta=tb;tb=y; }
+    S.ranges.push({segIndex:S.rangeDraw.segIndex,startFrame:a,endFrame:b,startT:ta,endT:tb,desc:''});
+    const name='description'+S.ranges.length;   // 名称=位置序号，固定不可改
+    S.rangeDraw=null; S.selRange=-1;   // 划完不常显标记；点下方卡片才显示对应范围
+    renderClip();   // 内部会同步 renderBarMarks
+    sb('已划定 '+name+'：第 '+a+' – '+b+' 帧（点卡片选中查看，可「注入标签」设标签；卡片或竖线右键可删除）','ok');
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   启动
+   ───────────────────────────────────────────────────────────── */
+loadDocs().catch(e=>{ if(e.message!=='not_logged_in') sb('初始化失败：'+e.message,'err'); });
+/* 心跳：同时续会话名额和已持有的文档锁（touch_session_and_lock）。
+   不发心跳 → 锁 10 分钟无心跳会被当僵尸回收 / 会话被清理掉登录态。 */
+setInterval(()=>{ api('/api/heartbeat',{method:'POST'}).catch(()=>{}); }, 30000);
+// 标注器弹窗：点击「标注器」按钮 -> 打开 3/4 屏 iframe 载入当前回合（同源，复用 8000 session）
+$('btnAnnotator').addEventListener('click', ()=>{
+  const ep=S.episodes[S.idx];
+  if(!S.docId || !ep){ sb('请先打开一个回合再打开标注器','err'); return; }
+  const doc=encodeURIComponent(S.docId), eid=encodeURIComponent(ep.episode_id);
+  // 加时间戳破 iframe 缓存：否则浏览器会复用旧版 annotator.html（旧版直连 8100 → failed to fetch）
+  $('annotFrame').src='/annotator.html?_='+Date.now()+'&doc='+doc+'&ep='+eid;
+  $('annotMask').classList.add('show');
+});
+$('annotClose').addEventListener('click', ()=> $('annotMask').classList.remove('show'));
+$('annotMask').addEventListener('click', e=>{ if(e.target===$('annotMask')) $('annotMask').classList.remove('show'); });
+
+/* 2026-10-12：浏览器会把后台标签的 setInterval 节流甚至冻结，心跳停 → last_seen 停更 →
+   被 cleanup_stale 按空闲超时删行 → 回到列表时 /api/me 401 掉登录页。
+   补救：页面回到前台（可见 / 获焦）立刻补一次心跳，先把会话续上再干活。 */
+function pingHeartbeat(){ api('/api/heartbeat',{method:'POST'}).catch(()=>{}); }
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) pingHeartbeat(); });
+window.addEventListener('focus', pingHeartbeat);
+</script>
+</body>
+</html>

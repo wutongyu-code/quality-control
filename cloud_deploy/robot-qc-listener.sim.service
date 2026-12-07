@@ -1,0 +1,15 @@
+[Unit]
+Description=Robot QC Listener (SIM mode, company server)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lijingjun/robot_qc/cloud_deploy
+ExecStart=/home/lijingjun/robot_qc/venv/bin/python /home/lijingjun/robot_qc/cloud_deploy/mqtt_listener.py --sim --host 0.0.0.0 --port 8090
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/lijingjun/robot_qc/logs/listener.log
+StandardError=append:/home/lijingjun/robot_qc/logs/listener.log
+
+[Install]
+WantedBy=default.target

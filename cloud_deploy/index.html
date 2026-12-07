@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>robot_qc 标注平台 · 登录</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1e293b, #0f172a); color: #e2e8f0;
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
+    padding: 28px 32px; width: 460px; max-width: 92vw; box-shadow: 0 20px 60px rgba(0,0,0,.4);
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #94a3b8; font-size: 13px; margin-bottom: 20px; }
+  label { font-size: 13px; color: #cbd5e1; display: block; margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%; padding: 11px 13px; border-radius: 9px; border: 1px solid #475569;
+    background: #0f172a; color: #e2e8f0; font-size: 15px; outline: none;
+  }
+  input[type=text]:focus { border-color: #38bdf8; }
+  button {
+    width: 100%; margin-top: 16px; padding: 11px; border: none; border-radius: 9px;
+    background: #38bdf8; color: #06283d; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #7dd3fc; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .err { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .docs { margin-top: 8px; }
+  .doc {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border: 1px solid #334155; border-radius: 10px;
+    margin-bottom: 10px; background: #0f172a;
+  }
+  .doc .meta { font-size: 13px; color: #94a3b8; }
+  .doc .name { font-size: 15px; font-weight: 600; color: #e2e8f0; }
+  .doc .badge {
+    font-size: 12px; padding: 2px 8px; border-radius: 6px; margin-left: 8px;
+  }
+  .b-zero { background: #334155; color: #cbd5e1; }
+  .b-has { background: #064e3b; color: #6ee7b7; }
+  .b-lock { background: #7c2d12; color: #fdba74; }
+  .enter {
+    padding: 8px 16px; border: none; border-radius: 8px; background: #38bdf8;
+    color: #06283d; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .enter:hover { background: #7dd3fc; }
+  .enter:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+  .hidden { display: none; }
+  .who { font-size: 13px; color: #94a3b8; margin-bottom: 14px; }
+  .who b { color: #e2e8f0; }
+  .logout { background: transparent; color: #94a3b8; width: auto; padding: 4px 10px; margin: 0; font-size: 12px; border: 1px solid #475569; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <!-- 登录视图 -->
+  <div id="loginView">
+    <h1>robot_qc 标注平台</h1>
+    <div class="sub">多人并发标注 · 输入名字即可进入（名字仅作身份标识）</div>
+    <label for="name">你的名字</label>
+    <input type="text" id="name" placeholder="如：张三 / 大D" autocomplete="off">
+    <button id="loginBtn">进入</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <!-- 文档列表视图 -->
+  <div id="docView" class="hidden">
+    <h1>选择文档</h1>
+    <div class="who">当前用户：<b id="whoName"></b>
+      <button class="logout" id="logoutBtn">退出</button>
+    </div>
+    <div class="sub">点「进入」会抢该文档的编辑锁（同文档同时仅 1 人可标注）。仅查看不抢锁也可，但提交标注前需先抢锁。</div>
+    <div class="docs" id="docList"></div>
+    <div class="err" id="docErr"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(path, opts = {}) {
+  try {
+    const r = await fetch(path, {
+      credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'},
+      ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    const data = await r.json().catch(() => ({ok: false, error: '网络错误'}));
+    return {status: r.status, data};
+  } catch (e) {
+    return {status: 0, data: {ok: false, error: '网络错误: ' + e.message}};
+  }
+}
+
+// 进入文档：抢锁 → 跳 dashboard
+async function enterDoc(docId) {
+  const res = await api('/api/documents/' + encodeURIComponent(docId) + '/lock', {method: 'POST'});
+  if (res.data.ok) {
+    window.location.href = '/dashboard.html?doc=' + encodeURIComponent(docId);
+  } else if (res.status === 409) {
+    alert('该文档已被「' + (res.data.holder || '他人') + '」占用编辑，无法进入标注。\n你仍可在对方释放后进入，或联系对方。');
+  } else {
+    alert('进入失败：' + (res.data.error || '未知错误'));
+  }
+}
+
+async function loadDocs() {
+  const res = await api('/api/documents');
+  if (!res.data.ok && res.status === 401) { showLogin(); return; }
+  const docs = (res.data.documents || []);
+  const list = $('docList');
+  list.innerHTML = '';
+  if (!docs.length) {
+    list.innerHTML = '<div class="sub">暂无文档。请先在服务器运行：python3 scan_document_dirs.py</div>';
+    return;
+  }
+  for (const d of docs) {
+    const n = d.n_episodes || 0;
+    const lock = d.lock || {};
+    const div = document.createElement('div');
+    div.className = 'doc';
+    let badge = n > 0 ? '<span class="badge b-has">' + n + ' 条</span>' : '<span class="badge b-zero">0 条</span>';
+    let lockInfo = '';
+    let disabled = false;
+    let btnText = '进入';
+    if (lock.held) {
+      if (lock.mine) {
+        lockInfo = '<span class="badge b-lock">我占用中</span>';
+        btnText = '继续标注';
+      } else {
+        lockInfo = '<span class="badge b-lock">被 ' + (lock.holder || '他人') + ' 占用</span>';
+        disabled = true;
+        btnText = '被占用';
+      }
+    }
+    div.innerHTML =
+      '<div><div class="name">' + d.doc_id + badge + lockInfo + '</div>' +
+      '<div class="meta">' + (n > 0 ? '可标注' : '暂无数据') + '</div></div>';
+    const btn = document.createElement('button');
+    btn.className = 'enter';
+    btn.textContent = btnText;
+    btn.disabled = disabled;
+    btn.onclick = () => enterDoc(d.doc_id);
+    div.appendChild(btn);
+    list.appendChild(div);
+  }
+}
+
+function showLogin() {
+  $('loginView').classList.remove('hidden');
+  $('docView').classList.add('hidden');
+}
+function showDocs(user) {
+  $('loginView').classList.add('hidden');
+  $('docView').classList.remove('hidden');
+  $('whoName').textContent = user || '';
+  loadDocs();
+}
+
+$('loginBtn').onclick = async () => {
+  const name = $('name').value.trim();
+  if (!name) { $('loginErr').textContent = '请输入名字'; return; }
+  const res = await api('/api/login', {method: 'POST', body: {user_name: name}});
+  if (res.data.ok) {
+    showDocs(name);
+  } else {
+    $('loginErr').textContent = res.data.error || '登录失败';
+  }
+};
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+$('logoutBtn').onclick = async () => {
+  await api('/api/logout', {method: 'POST'});
+  showLogin();
+};
+
+// 初始化：若已登录直接进文档列表
+(async function init() {
+  const res = await api('/api/me');
+  if (res.data.ok && res.data.user_name) {
+    showDocs(res.data.user_name);
+  } else {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

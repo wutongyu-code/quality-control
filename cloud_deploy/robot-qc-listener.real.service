@@ -1,0 +1,19 @@
+[Unit]
+Description=Robot QC MQTT Listener (real broker)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lijingjun/robot_qc/cloud_deploy
+# broker 账号密码从 .broker.env 读取, 不写死在命令行
+EnvironmentFile=/home/lijingjun/robot_qc/cloud_deploy/.broker.env
+ExecStart=/home/lijingjun/robot_qc/venv/bin/python /home/lijingjun/robot_qc/cloud_deploy/mqtt_listener.py \
+    --broker ${BROKER} --user ${BROKER_USER} --pw ${BROKER_PW} \
+    --host 0.0.0.0 --port 8090
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/lijingjun/robot_qc/logs/listener.log
+StandardError=append:/home/lijingjun/robot_qc/logs/listener.log
+
+[Install]
+WantedBy=default.target

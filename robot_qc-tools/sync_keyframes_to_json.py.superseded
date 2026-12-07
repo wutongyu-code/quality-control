@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""把 quality_check/json/<doc>/ 同步成 quality_check/Keyframes/<doc>/ 的镜像（C4 段标签一一对应）。
+
+背景（inspect_json_dir.py 实证 2026-09-20）：
+  - 两目录都是 C4 格式（doc_id/episode_id/total_frames/fps/frame_base/theme/valid_segment/label）。
+  - Keyframes 46 个 ep 含「底盘移动」，json 仅 31 个 → 15 个漏同步。
+  - 本脚本让 json 成为 Keyframes 的精确镜像：凡 json 与 Keyframes 在「有意义字段」上不同，
+    就把 Keyframes 的完整 payload 覆盖写回 json（结构不变，仅补/修正段标签）。
+  - 只动「两目录都存在且内容不同」的 ep；json 独有但 Keyframes 没有的 ep 不动（不删）；
+    Keyframes 没有底盘移动的 ep（如确认不该标的 5 个）镜像后也不会有 → 安全。
+
+安全：默认 dry-run 只列差异；--apply 才写；写前对 json 自动 .bak 备份（同 episode 旧文件）。
+      可恢复：Keyframes 完好 + .bak。
+用法（服务器，任意 cwd）：
+    python3 sync_keyframes_to_json.py --doc 20260916_26AF3B060004_pazhou_1            # 先 dry-run 看差异
+    python3 sync_keyframes_to_json.py --doc 20260916_26AF3B060004_pazhou_1 --apply     # 确认无误再写
+"""
+import argparse
+import glob
+import json
+import sys
+from pathlib import Path
+
+# 用于判断「是否需要同步」的有意义字段（created_at 是导出时间戳，必然不同，排除）
+MEANINGFUL = ("doc_id", "episode_id", "total_frames", "fps", "frame_base",
+              "theme", "valid_segment", "label")
+
+
+def norm(d):
+    return {k: d.get(k) for k in MEANINGFUL}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--doc", required=True)
+    ap.add_argument("--apply", action="store_true", help="写盘（默认仅 dry-run 列出差异）")
+    ap.add_argument("--qc", default=None, help="覆盖 SMB_QUALITY_CHECK（默认读 config）")
+    a = ap.parse_args()
+
+    qc_home = Path.home() / "robot_qc/multi_user_qc"
+    sys.path.insert(0, str(qc_home))
+    base = Path(a.qc) if a.qc else __import__("config").SMB_QUALITY_CHECK
+    base = Path(base)
+
+    kf_dir = base / "Keyframes" / a.doc
+    json_dir = base / "json" / a.doc
+    print("Keyframes dir =", kf_dir)
+    print("json dir      =", json_dir)
+    print("=" * 64)
+    if not (kf_dir.is_dir() and json_dir.is_dir()):
+        print("[FAIL] 两目录须都存在"); sys.exit(1)
+
+    kf_map, j_map = {}, {}
+    for f in glob.glob(str(kf_dir / "*.json")):
+        try:
+            kf_map[Path(f).stem] = json.loads(Path(f).read_text(encoding="utf-8"))
+        except Exception as e:
+            print("  [warn] Keyframes 解析失败 %s: %s" % (Path(f).name, e))
+    for f in glob.glob(str(json_dir / "*.json")):
+        p = Path(f)
+        try:
+            j_map[p.stem] = (p, json.loads(p.read_text(encoding="utf-8")))
+        except Exception as e:
+            print("  [warn] json 解析失败 %s: %s" % (p.name, e))
+
+    print("Keyframes ep 数 = %d | json ep 数 = %d" % (len(kf_map), len(j_map)))
+
+    only_kf = sorted(set(kf_map) - set(j_map))      # json 缺文件
+    only_j = sorted(set(j_map) - set(kf_map))       # Keyframes 缺文件（不动）
+    diffs = []                                       # 两目录都有但内容不同
+    for eid in sorted(set(kf_map) & set(j_map)):
+        if norm(kf_map[eid]) != norm(j_map[eid][1]):
+            diffs.append(eid)
+
+    print("\n[dry-run] json 缺文件（Keyframes 有但 json 无）: %s" % (only_kf or "无"))
+    print("[dry-run] 仅 json 有（不动）: %s" % (only_j or "无"))
+    print("[dry-run] 内容不同、需同步的 ep = %d 个：" % len(diffs))
+    for eid in diffs:
+        kf, (jp, jd) = kf_map[eid], j_map[eid]
+        # 简短差异说明
+        note = []
+        if kf.get("theme") != jd.get("theme"):
+            note.append("theme %r→%r" % (jd.get("theme"), kf.get("theme")))
+        if kf.get("valid_segment") != jd.get("valid_segment"):
+            note.append("valid_segment 不同")
+        kl = {x.get("description") for x in kf.get("label") or []}
+        jl = {x.get("description") for x in jd.get("label") or []}
+        if kl != jl:
+            note.append("label描述集 %s→%s" % (sorted(jl), sorted(kl)))
+        print("    %s  (%s)" % (eid, "; ".join(note) if note else "字段微调"))
+
+    if not a.apply:
+        print("\n[dry-run] 以上 %d 个 ep 将用 Keyframes 镜像覆盖 json。加 --apply 才写（写前 .bak 备份）。" % len(diffs))
+        sys.exit(0)
+
+    # ---- apply ----
+    done = 0
+    for eid in diffs:
+        kf, (jp, _) = kf_map[eid], j_map[eid]
+        bak = Path(str(jp) + ".bak")
+        if not bak.exists():
+            Path(jp).rename(bak)
+        jp.write_text(json.dumps(kf, ensure_ascii=False, indent=2), encoding="utf-8")
+        done += 1
+        print("  [ok] 已镜像 %s" % eid)
+    print("\n[apply] 共同步 %d 个 ep；备份在各自 .bak。" % done)
+    # 一致性复核
+    if only_kf:
+        print("  [提示] 另有 %d 个 json 缺文件未处理（如需补建请说）。" % len(only_kf))
+
+
+if __name__ == "__main__":
+    main()

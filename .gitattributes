@@ -1,0 +1,6 @@
+# 强制 shell/python 脚本保持 LF 行尾，避免 Windows 本地编辑后 CRLF 上传服务器导致 $'\r' 报错
+*.sh text eol=lf
+*.py text eol=lf
+# 新增部署文件同样保持 LF（Caddyfile 无 .sh 扩展名，deploy.env 无扩展名，否则 Windows 检出 CRLF 经 scp 到 Linux 会让 env 值带 \r、Caddy 解析失败）
+Caddyfile text eol=lf
+*.env text eol=lf
